@@ -18,8 +18,9 @@ db.execute("CREATE TABLE IF NOT EXISTS station_profile (service TEXT PRIMARY KEY
 db.commit()
 
 root = tk.Tk()
-root.title("8N HamLog v0.3 — Rose Rock Technologies")
-root.geometry("900x550")
+root.title("8N HamLog v0.4 — Rose Rock Technologies")
+root.geometry("1100x700")
+root.minsize(850, 600)
 style = ttk.Style(root)
 style.theme_use("clam")
 style.configure(".", background="#252a32", foreground="#eeeeee", fieldbackground="#353c46")
@@ -35,11 +36,22 @@ profile = tk.StringVar()
 filter_service = tk.StringVar(value="All")
 controls = ttk.Frame(frame)
 controls.pack(fill="x")
-ttk.Label(controls, text="Service").pack(side="left")
-ttk.Combobox(controls, textvariable=service, values=("Amateur Radio", "GMRS"), state="readonly", width=18).pack(side="left")
+modebar = ttk.Frame(frame)
+modebar.pack(fill="x", before=controls, pady=10)
+for name, color in (("Amateur Radio", "#245b91"), ("GMRS", "#a44d23")):
+    tk.Radiobutton(modebar, text=name, variable=service, value=name,
+                   indicatoron=False, font=("Arial", 15, "bold"),
+                   bg="#353c46", fg="white", selectcolor=color,
+                   activebackground=color, activeforeground="white",
+                   padx=18, pady=10).pack(side="left", expand=True, fill="x", padx=3)
+banner = tk.Label(frame, font=("Arial", 12, "bold"), fg="white", pady=6)
+banner.pack(fill="x", before=controls)
 ttk.Label(controls, text="Station call sign").pack(side="left", padx=5)
 ttk.Entry(controls, textvariable=profile, width=14).pack(side="left")
 def save_profile():
+    if service.get() not in ("Amateur Radio", "GMRS"):
+        messagebox.showerror("Profile", "Select a radio service.")
+        return
     with db:
         db.execute("INSERT INTO station_profile VALUES (?,?) ON CONFLICT(service) DO UPDATE SET callsign=excluded.callsign", (service.get(), profile.get().strip().upper()))
 def load_profile(*_):
@@ -60,6 +72,32 @@ for i, name in enumerate(("Call sign", "Frequency MHz", "Mode", "Notes")):
     fields[name] = entry
 form.columnconfigure(1, weight=1)
 fields["Mode"].insert(0, "FM")
+preset = tk.StringVar()
+preset_label = ttk.Label(form, text="Frequency preset")
+preset_label.grid(row=4, column=0, sticky="w")
+preset_box = ttk.Combobox(form, textvariable=preset, state="readonly", width=45)
+preset_box.grid(row=4, column=1, sticky="ew", padx=8, pady=3)
+gmrs = {f"CH {i+1:02d}": 462.5625+i*0.025 for i in range(7)}
+gmrs.update({f"CH {i+8:02d}": 467.5625+i*0.025 for i in range(7)})
+gmrs.update({f"CH {i+15:02d}": 462.550+i*0.025 for i in range(8)})
+ham = {"2m simplex":146.520, "70cm simplex":446.000}
+def apply_preset(_):
+    choices = gmrs if service.get()=="GMRS" else ham
+    if preset.get() in choices:
+        fields["Frequency MHz"].delete(0,"end")
+        fields["Frequency MHz"].insert(0,f"{choices[preset.get()]:.4f}")
+        fields["Mode"].delete(0,"end")
+        fields["Mode"].insert(0,"FM")
+preset_box.bind("<<ComboboxSelected>>", apply_preset)
+def update_service_ui(*_):
+    current = service.get()
+    color = "#a44d23" if current=="GMRS" else "#245b91" if current=="Amateur Radio" else "#555555"
+    banner.configure(bg=color, text=current.upper() + " — " + ("Channel logging" if current=="GMRS" else "Band and frequency logging" if current=="Amateur Radio" else "Select service to classify contact"))
+    preset.set("")
+    preset_label.configure(text="GMRS channel" if current=="GMRS" else "Amateur simplex preset")
+    preset_box.configure(values=list(gmrs if current=="GMRS" else ham if current=="Amateur Radio" else {}))
+service.trace_add("write", update_service_ui)
+update_service_ui()
 search = tk.StringVar()
 ttk.Label(frame, text="Search call sign or notes").pack(anchor="w")
 ttk.Entry(frame, textvariable=search).pack(fill="x")
@@ -69,11 +107,13 @@ table = ttk.Treeview(frame, columns=columns, show="headings")
 for col in columns:
     table.heading(col, text=col)
     table.column(col, width=140)
+table.tag_configure("GMRS", foreground="#ffba88")
+table.tag_configure("Amateur Radio", foreground="#a9d5ff")
 def refresh():
     table.delete(*table.get_children())
     term = "%" + search.get() + "%"
     for row in db.execute("SELECT id,service,utc,callsign,frequency_mhz,mode,notes FROM qso WHERE (callsign LIKE ? OR notes LIKE ?) AND (? = 'All' OR service = ?) ORDER BY id DESC", (term, term, filter_service.get(), filter_service.get())):
-        table.insert("", "end", iid=str(row[0]), values=row[1:])
+        table.insert("", "end", iid=str(row[0]), values=row[1:], tags=(row[1],))
 def save():
     global editing
     try:
