@@ -1,9 +1,9 @@
 # 8N HamLog
 
-Amateur radio logging software by Rose Rock Technologies, a planned 8N Ventures LLC company.
+Amateur Radio & GMRS Communications Management software by Rose Rock Technologies, a planned 8N Ventures LLC company.
 
 ## Development status
-v0.1 development foundation; not a production release.
+v0.3 dual-service desktop prototype; not a production release.
 
 ## Core requirements
 - Python desktop application with local SQLite storage.
@@ -20,3 +20,6 @@ The independent SQL/Python educational project is not part of this repository.
 Python 3.10+ with Tkinter: `python hamlog.py`.
 
 Hardware integration and transcription are planned, not implemented in the initial foundation.
+
+## Dual-service architecture
+One application and SQLite database, separate Amateur Radio and GMRS station callsign profiles, service-tagged contacts and service filters. Existing contacts migrate as Unclassified until manually assigned. Shared recording and essential offline transcription are planned. GMRS channel/repeater/tone tools and amateur CAT/digital-mode integrations remain pending. No transmit automation is enabled. Runtime and hardware testing remain pending.
