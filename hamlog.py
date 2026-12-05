@@ -25,7 +25,7 @@ style = ttk.Style(root)
 style.theme_use("clam")
 style.configure(".", background="#252a32", foreground="#eeeeee", fieldbackground="#353c46")
 style.configure("Treeview", background="#353c46", foreground="#eeeeee", fieldbackground="#353c46")
-style.map("Treeview", background=[("selected", "#99532e")])
+style.map("Treeview", background=[("selected", "#841617")])
 root.configure(background="#252a32")
 frame = ttk.Frame(root, padding=16)
 frame.pack(fill="both", expand=True)
@@ -38,7 +38,7 @@ controls = ttk.Frame(frame)
 controls.pack(fill="x")
 modebar = ttk.Frame(frame)
 modebar.pack(fill="x", before=controls, pady=10)
-for name, color in (("Amateur Radio", "#245b91"), ("GMRS", "#a44d23")):
+for name, color in (("Amateur Radio", "#245b91"), ("GMRS", "#841617")):
     tk.Radiobutton(modebar, text=name, variable=service, value=name,
                    indicatoron=False, font=("Arial", 15, "bold"),
                    bg="#353c46", fg="white", selectcolor=color,
@@ -91,7 +91,7 @@ def apply_preset(_):
 preset_box.bind("<<ComboboxSelected>>", apply_preset)
 def update_service_ui(*_):
     current = service.get()
-    color = "#a44d23" if current=="GMRS" else "#245b91" if current=="Amateur Radio" else "#555555"
+    color = "#841617" if current=="GMRS" else "#245b91" if current=="Amateur Radio" else "#555555"
     banner.configure(bg=color, text=current.upper() + " — " + ("Channel logging" if current=="GMRS" else "Band and frequency logging" if current=="Amateur Radio" else "Select service to classify contact"))
     preset.set("")
     preset_label.configure(text="GMRS channel" if current=="GMRS" else "Amateur simplex preset")
@@ -107,7 +107,7 @@ table = ttk.Treeview(frame, columns=columns, show="headings")
 for col in columns:
     table.heading(col, text=col)
     table.column(col, width=140)
-table.tag_configure("GMRS", foreground="#ffba88")
+table.tag_configure("GMRS", foreground="#fdf9d8")
 table.tag_configure("Amateur Radio", foreground="#a9d5ff")
 def refresh():
     table.delete(*table.get_children())
