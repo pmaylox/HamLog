@@ -1,6 +1,6 @@
 import sqlite3
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,8 +15,14 @@ db.execute("""CREATE TABLE IF NOT EXISTS qso (
 db.commit()
 
 root = tk.Tk()
-root.title("8N HamLog v0.1 — Rose Rock Technologies")
+root.title("8N HamLog v0.2 — Rose Rock Technologies")
 root.geometry("900x550")
+style = ttk.Style(root)
+style.theme_use("clam")
+style.configure(".", background="#252a32", foreground="#eeeeee", fieldbackground="#353c46")
+style.configure("Treeview", background="#353c46", foreground="#eeeeee", fieldbackground="#353c46")
+style.map("Treeview", background=[("selected", "#99532e")])
+root.configure(background="#252a32")
 frame = ttk.Frame(root, padding=16)
 frame.pack(fill="both", expand=True)
 ttk.Label(frame, text="8N HamLog", font=("Arial", 24, "bold")).pack(anchor="w")
@@ -30,6 +36,10 @@ for i, name in enumerate(("Call sign", "Frequency MHz", "Mode", "Notes")):
     fields[name] = entry
 form.columnconfigure(1, weight=1)
 fields["Mode"].insert(0, "FM")
+search = tk.StringVar()
+ttk.Label(frame, text="Search call sign or notes").pack(anchor="w")
+ttk.Entry(frame, textvariable=search).pack(fill="x")
+editing = None
 columns = ("UTC", "Call sign", "MHz", "Mode", "Notes")
 table = ttk.Treeview(frame, columns=columns, show="headings")
 for col in columns:
@@ -37,9 +47,11 @@ for col in columns:
     table.column(col, width=140)
 def refresh():
     table.delete(*table.get_children())
-    for row in db.execute("SELECT utc,callsign,frequency_mhz,mode,notes FROM qso ORDER BY id DESC"):
-        table.insert("", "end", values=row)
+    term = "%" + search.get() + "%"
+    for row in db.execute("SELECT id,utc,callsign,frequency_mhz,mode,notes FROM qso WHERE callsign LIKE ? OR notes LIKE ? ORDER BY id DESC", (term, term)):
+        table.insert("", "end", iid=str(row[0]), values=row[1:])
 def save():
+    global editing
     try:
         import math
         call = fields["Call sign"].get().strip().upper()
@@ -47,17 +59,60 @@ def save():
         mode = fields["Mode"].get().strip().upper()
         if not call or not mode or not math.isfinite(freq) or freq <= 0:
             raise ValueError("Enter a call sign, positive frequency and mode.")
-        db.execute("INSERT INTO qso(utc,callsign,frequency_mhz,mode,notes) VALUES(?,?,?,?,?)",
-                   (datetime.now(timezone.utc).isoformat(timespec="seconds"), call, freq, mode, fields["Notes"].get()))
+        if editing is None:
+            db.execute("INSERT INTO qso(utc,callsign,frequency_mhz,mode,notes) VALUES(?,?,?,?,?)",
+                       (datetime.now(timezone.utc).isoformat(timespec="seconds"), call, freq, mode, fields["Notes"].get()))
+        else:
+            db.execute("UPDATE qso SET callsign=?,frequency_mhz=?,mode=?,notes=? WHERE id=?",
+                       (call, freq, mode, fields["Notes"].get(), editing))
         db.commit()
     except (ValueError, sqlite3.Error) as exc:
         db.rollback()
         messagebox.showerror("Unable to save", str(exc))
         return
+    cancel_edit()
     refresh()
-    fields["Call sign"].delete(0, "end")
-    fields["Notes"].delete(0, "end")
-ttk.Button(frame, text="Save QSO", command=save).pack(anchor="w", pady=5)
+
+def cancel_edit():
+    global editing
+    editing = None
+    save_button.configure(text="Save QSO")
+    for name in ("Call sign", "Notes"):
+        fields[name].delete(0, "end")
+
+def edit():
+    global editing
+    selected = table.selection()
+    if not selected:
+        return
+    editing = int(selected[0])
+    row = db.execute("SELECT callsign,frequency_mhz,mode,notes FROM qso WHERE id=?", (editing,)).fetchone()
+    for entry, value in zip(fields.values(), row):
+        entry.delete(0, "end")
+        entry.insert(0, str(value))
+    save_button.configure(text="Save changes")
+
+def backup():
+    path = filedialog.asksaveasfilename(defaultextension=".sqlite3", filetypes=[("SQLite backup", "*.sqlite3")])
+    if not path:
+        return
+    if Path(path).resolve() == (DATA / "hamlog.sqlite3").resolve():
+        messagebox.showerror("Backup", "Choose a different file.")
+        return
+    try:
+        with sqlite3.connect(path) as target:
+            db.backup(target)
+        messagebox.showinfo("Backup", "Database backup completed.")
+    except sqlite3.Error as exc:
+        messagebox.showerror("Backup failed", str(exc))
+
+bar = ttk.Frame(frame)
+bar.pack(fill="x", pady=8)
+save_button = ttk.Button(bar, text="Save QSO", command=save)
+save_button.pack(side="left")
+for label, action in (("Edit selected", edit), ("Cancel edit", cancel_edit), ("Backup database", backup)):
+    ttk.Button(bar, text=label, command=action).pack(side="left", padx=5)
+search.trace_add("write", lambda *_: refresh())
 table.pack(fill="both", expand=True)
 refresh()
 def close():
