@@ -12,10 +12,13 @@ db.execute("""CREATE TABLE IF NOT EXISTS qso (
  frequency_mhz REAL NOT NULL CHECK(frequency_mhz > 0),
  mode TEXT NOT NULL, notes TEXT NOT NULL DEFAULT ''
 )""")
+if "service" not in {row[1] for row in db.execute("PRAGMA table_info(qso)")}:
+    db.execute("ALTER TABLE qso ADD COLUMN service TEXT NOT NULL DEFAULT 'Unclassified'")
+db.execute("CREATE TABLE IF NOT EXISTS station_profile (service TEXT PRIMARY KEY, callsign TEXT NOT NULL DEFAULT '')")
 db.commit()
 
 root = tk.Tk()
-root.title("8N HamLog v0.2 — Rose Rock Technologies")
+root.title("8N HamLog v0.3 — Rose Rock Technologies")
 root.geometry("900x550")
 style = ttk.Style(root)
 style.theme_use("clam")
@@ -26,6 +29,27 @@ root.configure(background="#252a32")
 frame = ttk.Frame(root, padding=16)
 frame.pack(fill="both", expand=True)
 ttk.Label(frame, text="8N HamLog", font=("Arial", 24, "bold")).pack(anchor="w")
+ttk.Label(frame, text="Amateur Radio & GMRS Communications Management").pack(anchor="w")
+service = tk.StringVar(value="Amateur Radio")
+profile = tk.StringVar()
+filter_service = tk.StringVar(value="All")
+controls = ttk.Frame(frame)
+controls.pack(fill="x")
+ttk.Label(controls, text="Service").pack(side="left")
+ttk.Combobox(controls, textvariable=service, values=("Amateur Radio", "GMRS"), state="readonly", width=18).pack(side="left")
+ttk.Label(controls, text="Station call sign").pack(side="left", padx=5)
+ttk.Entry(controls, textvariable=profile, width=14).pack(side="left")
+def save_profile():
+    with db:
+        db.execute("INSERT INTO station_profile VALUES (?,?) ON CONFLICT(service) DO UPDATE SET callsign=excluded.callsign", (service.get(), profile.get().strip().upper()))
+def load_profile(*_):
+    row = db.execute("SELECT callsign FROM station_profile WHERE service=?", (service.get(),)).fetchone()
+    profile.set(row[0] if row else "")
+service.trace_add("write", load_profile)
+load_profile()
+ttk.Button(controls, text="Save profile", command=save_profile).pack(side="left")
+ttk.Label(controls, text="View").pack(side="left", padx=5)
+ttk.Combobox(controls, textvariable=filter_service, values=("All", "Amateur Radio", "GMRS", "Unclassified"), state="readonly", width=15).pack(side="left")
 form = ttk.Frame(frame)
 form.pack(fill="x", pady=12)
 fields = {}
@@ -40,7 +64,7 @@ search = tk.StringVar()
 ttk.Label(frame, text="Search call sign or notes").pack(anchor="w")
 ttk.Entry(frame, textvariable=search).pack(fill="x")
 editing = None
-columns = ("UTC", "Call sign", "MHz", "Mode", "Notes")
+columns = ("Service", "UTC", "Call sign", "MHz", "Mode", "Notes")
 table = ttk.Treeview(frame, columns=columns, show="headings")
 for col in columns:
     table.heading(col, text=col)
@@ -48,7 +72,7 @@ for col in columns:
 def refresh():
     table.delete(*table.get_children())
     term = "%" + search.get() + "%"
-    for row in db.execute("SELECT id,utc,callsign,frequency_mhz,mode,notes FROM qso WHERE callsign LIKE ? OR notes LIKE ? ORDER BY id DESC", (term, term)):
+    for row in db.execute("SELECT id,service,utc,callsign,frequency_mhz,mode,notes FROM qso WHERE (callsign LIKE ? OR notes LIKE ?) AND (? = 'All' OR service = ?) ORDER BY id DESC", (term, term, filter_service.get(), filter_service.get())):
         table.insert("", "end", iid=str(row[0]), values=row[1:])
 def save():
     global editing
@@ -59,12 +83,14 @@ def save():
         mode = fields["Mode"].get().strip().upper()
         if not call or not mode or not math.isfinite(freq) or freq <= 0:
             raise ValueError("Enter a call sign, positive frequency and mode.")
+        if service.get() not in ("Amateur Radio", "GMRS"):
+            raise ValueError("Select a radio service.")
         if editing is None:
-            db.execute("INSERT INTO qso(utc,callsign,frequency_mhz,mode,notes) VALUES(?,?,?,?,?)",
-                       (datetime.now(timezone.utc).isoformat(timespec="seconds"), call, freq, mode, fields["Notes"].get()))
+            db.execute("INSERT INTO qso(utc,callsign,frequency_mhz,mode,notes,service) VALUES(?,?,?,?,?,?)",
+                       (datetime.now(timezone.utc).isoformat(timespec="seconds"), call, freq, mode, fields["Notes"].get(), service.get()))
         else:
-            db.execute("UPDATE qso SET callsign=?,frequency_mhz=?,mode=?,notes=? WHERE id=?",
-                       (call, freq, mode, fields["Notes"].get(), editing))
+            db.execute("UPDATE qso SET callsign=?,frequency_mhz=?,mode=?,notes=?,service=? WHERE id=?",
+                       (call, freq, mode, fields["Notes"].get(), service.get(), editing))
         db.commit()
     except (ValueError, sqlite3.Error) as exc:
         db.rollback()
@@ -86,8 +112,9 @@ def edit():
     if not selected:
         return
     editing = int(selected[0])
-    row = db.execute("SELECT callsign,frequency_mhz,mode,notes FROM qso WHERE id=?", (editing,)).fetchone()
-    for entry, value in zip(fields.values(), row):
+    row = db.execute("SELECT callsign,frequency_mhz,mode,notes,service FROM qso WHERE id=?", (editing,)).fetchone()
+    service.set(row[4] if row[4] != "Unclassified" else "")
+    for entry, value in zip(fields.values(), row[:4]):
         entry.delete(0, "end")
         entry.insert(0, str(value))
     save_button.configure(text="Save changes")
@@ -113,6 +140,7 @@ save_button.pack(side="left")
 for label, action in (("Edit selected", edit), ("Cancel edit", cancel_edit), ("Backup database", backup)):
     ttk.Button(bar, text=label, command=action).pack(side="left", padx=5)
 search.trace_add("write", lambda *_: refresh())
+filter_service.trace_add("write", lambda *_: refresh())
 table.pack(fill="both", expand=True)
 refresh()
 def close():
