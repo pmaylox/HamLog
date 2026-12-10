@@ -14,7 +14,8 @@ public class MainActivity extends Activity {
  private android.hardware.usb.UsbDeviceConnection connection;
  private UsbDevice activeDevice;
  private boolean identifying;
- private void identifyRadio(boolean readBlock, boolean fullRead){
+ private String channelBackup;
+ private void identifyRadio(boolean readBlock, boolean fullRead, boolean advanced){
  if(identifying){notifyStatus("Radio operation already running; wait for result.");return;}
  if(readBlock && connection==null){
  UsbManager m=(UsbManager)getSystemService(USB_SERVICE);
@@ -47,7 +48,7 @@ public class MainActivity extends Activity {
  sendByte(c,tx,(byte)6);if(readByte(c,rx,queue)!=6)throw new java.io.IOException("No final ACK");
  StringBuilder hex=new StringBuilder();for(byte b:data)hex.append(String.format(java.util.Locale.US,"%02X ",b&255));
  if(readBlock){
- int total=fullRead?2048:64;
+ int total=advanced?6144:fullRead?2048:64;
  java.io.ByteArrayOutputStream memory=new java.io.ByteArrayOutputStream();
  for(int addr=0;addr<total;addr+=64){
  byte[] request={0x53,(byte)(addr>>8),(byte)addr,0x40};
@@ -61,7 +62,22 @@ public class MainActivity extends Activity {
  }
  byte[] bytes=memory.toByteArray();
  StringBuilder block=new StringBuilder();
- if(fullRead){for(int slot=0;slot<128;slot++){int off=slot*16;block.append(String.format(java.util.Locale.US,"%03d  RX %s  TX %s%n",slot,decodeFrequency(bytes,off),decodeFrequency(bytes,off+4)));}}
+ if(advanced){
+ JSONArray rows=new JSONArray();
+ for(int slot=0;slot<128;slot++){
+ int off=slot*16; if((bytes[off]&255)==255)continue;
+ String rxFreq=decodeFrequency(bytes,off),txFreq=decodeFrequency(bytes,off+4);
+ StringBuilder name=new StringBuilder();for(int j=0;j<7;j++){int v=bytes[0x1000+off+j]&255;name.append(v>=32&&v<=126?(char)v:' ');}
+ int power=bytes[off+14]&3;String level=power==0?"High":power==1?"Low":"Unknown ("+power+")";
+ String mode=(bytes[off+15]&0x40)!=0?"FM":"NFM";
+ String offset="N/A";try{offset=String.format(java.util.Locale.US,"%+.5f",Double.parseDouble(txFreq)-Double.parseDouble(rxFreq));}catch(NumberFormatException ignored){}
+ JSONObject row=new JSONObject();row.put("slot",slot);row.put("name",name.toString().trim());row.put("rxMHz",rxFreq);row.put("txMHz",txFreq);row.put("offsetMHz",offset);row.put("rxTone",decodeTone(bytes,off+8));row.put("txTone",decodeTone(bytes,off+10));row.put("power",level);row.put("mode",mode);rows.put(row);
+ }
+ JSONObject backup=new JSONObject();backup.put("format","HamLog UV5G main memory v1");backup.put("startAddress",0);backup.put("byteCount",bytes.length);backup.put("rawBase64",android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP));backup.put("channels",rows);
+ final String saved=backup.toString();final String table=rows.toString();
+ runOnUiThread(()->{channelBackup=saved;web.evaluateJavascript("showRadioChannels("+table+")",null);});
+ block.append("Decoded "+rows.length()+" occupied slots. Main memory backup ready.");
+ }else if(fullRead){for(int slot=0;slot<128;slot++){int off=slot*16;block.append(String.format(java.util.Locale.US,"%03d  RX %s  TX %s%n",slot,decodeFrequency(bytes,off),decodeFrequency(bytes,off+4)));}}
  else for(byte b:bytes)block.append(String.format(java.util.Locale.US,"%02X ",b&255));
  final String dump=block.toString();
  runOnUiThread(()->web.evaluateJavascript("document.getElementById('readBlockResult').textContent="+JSONObject.quote(dump),null));
@@ -85,10 +101,13 @@ public class MainActivity extends Activity {
  @Override protected void onDestroy(){releaseSerial();if(connection!=null)connection.close();unregisterReceiver(receiver);super.onDestroy();}
  @Override public void onCreate(Bundle b){super.onCreate(b); android.content.IntentFilter filter=new android.content.IntentFilter(permissionAction);filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(receiver,filter,android.content.Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,filter); web=new WebView(this); setContentView(web); web.getSettings().setJavaScriptEnabled(true); web.getSettings().setDomStorageEnabled(true); web.getSettings().setAllowFileAccess(true); web.getSettings().setAllowContentAccess(false); web.getSettings().setAllowFileAccessFromFileURLs(false); web.getSettings().setAllowUniversalAccessFromFileURLs(false); web.setWebViewClient(new WebViewClient(){ @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r){return !r.getUrl().toString().startsWith("file:///android_asset/");}}); web.addJavascriptInterface(new Bridge(),"HamLogAndroid"); web.loadUrl("file:///android_asset/index.html"); }
  private String decodeFrequency(byte[] b,int off){long value=0;for(int i=3;i>=0;i--){int v=b[off+i]&255;if((v>>4)>9||(v&15)>9)return i==3&&v==255?"Empty/disabled":"Invalid";value=value*100+(v>>4)*10+(v&15);}return String.format(java.util.Locale.US,"%.5f",value/100000.0);}
+ private String decodeTone(byte[] b,int off){int v=(b[off]&255)|((b[off+1]&255)<<8);if(v==0||v==65535)return "None";if(v>=600)return String.format(java.util.Locale.US,"CTCSS %.1f",v/10.0);int[] codes={23,25,26,31,32,36,43,47,51,53,54,65,71,72,73,74,114,115,116,122,125,131,132,134,143,145,152,155,156,162,165,172,174,205,212,223,225,226,243,244,245,246,251,252,255,261,263,265,266,271,274,306,311,315,325,331,332,343,346,351,356,364,365,371,411,412,413,423,431,432,445,446,452,454,455,462,464,465,466,503,506,516,523,526,532,546,565,606,612,624,627,631,632,645,654,662,664,703,712,723,731,732,734,743,754};int i=v>=106?v-106:v-1;return i>=0&&i<codes.length?String.format(java.util.Locale.US,"DCS %03d %s",codes[i],v>=106?"R":"N"):"Unknown ("+v+")";}
  public class Bridge {
- @JavascriptInterface public void readChannelMemory(){runOnUiThread(()->identifyRadio(true,true));}
- @JavascriptInterface public void readFirstBlock(){runOnUiThread(()->identifyRadio(true,false));}
- @JavascriptInterface public void identifyUV5G(){runOnUiThread(()->identifyRadio(false,false));}
+ @JavascriptInterface public void readAdvanced(){runOnUiThread(()->identifyRadio(true,true,true));}
+ @JavascriptInterface public void exportRadioBackup(){runOnUiThread(()->{if(channelBackup==null){notifyStatus("Read advanced memory first.");return;}saveExport("UV5G-main-memory-"+System.currentTimeMillis()+".json",channelBackup);});}
+ @JavascriptInterface public void readChannelMemory(){runOnUiThread(()->identifyRadio(true,true,false));}
+ @JavascriptInterface public void readFirstBlock(){runOnUiThread(()->identifyRadio(true,false,false));}
+ @JavascriptInterface public void identifyUV5G(){runOnUiThread(()->identifyRadio(false,false,false));}
  @JavascriptInterface public void configureSerialPort(){runOnUiThread(()->configureSerial());}
  @JavascriptInterface public void connectCable(){runOnUiThread(()->{if(identifying)return;UsbManager m=(UsbManager)getSystemService(USB_SERVICE);for(UsbDevice d:m.getDeviceList().values()){if(d.getVendorId()==0x0403 && d.getProductId()==0x6015){if(m.hasPermission(d))openCable(d);else {Intent i=new Intent(permissionAction).setPackage(getPackageName());m.requestPermission(d,android.app.PendingIntent.getBroadcast(MainActivity.this,0,i,android.app.PendingIntent.FLAG_IMMUTABLE));}return;}}notifyStatus("PC-03 cable not found.");});}
  @JavascriptInterface public void disconnectCable(){runOnUiThread(()->{if(!identifying)closeCable();});}
