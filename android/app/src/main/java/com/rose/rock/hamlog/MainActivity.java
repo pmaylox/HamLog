@@ -15,7 +15,18 @@ public class MainActivity extends Activity {
  private UsbDevice activeDevice;
  private boolean identifying;
  private void identifyRadio(boolean readBlock){
- if(identifying || connection==null || serialInterface==null){notifyStatus("Configure FTDI first; no concurrent identification.");return;}
+ if(identifying){notifyStatus("Radio operation already running; wait for result.");return;}
+ if(readBlock && connection==null){
+ UsbManager m=(UsbManager)getSystemService(USB_SERVICE);
+ for(UsbDevice d:m.getDeviceList().values()){
+ if(d.getVendorId()==0x0403 && d.getProductId()==0x6015){
+ if(!m.hasPermission(d)){notifyStatus("USB permission required. Press Connect PC-03 and grant access.");return;}
+ openCable(d);break;
+ }}
+ }
+ if(connection==null){notifyStatus("USB connection missing. Connect PC-03 first.");return;}
+ if(readBlock && serialInterface==null){configureSerial();if(serialInterface==null)return;}
+ if(serialInterface==null){notifyStatus("FTDI interface not configured. Press Configure FTDI.");return;}
  final android.hardware.usb.UsbDeviceConnection c=connection;
  android.hardware.usb.UsbEndpoint in=null,out=null;
  for(int i=0;i<serialInterface.getEndpointCount();i++){android.hardware.usb.UsbEndpoint e=serialInterface.getEndpoint(i);if(e.getType()==2){if(e.getDirection()==128)in=e;else out=e;}}
