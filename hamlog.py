@@ -15,6 +15,12 @@ db.execute("""CREATE TABLE IF NOT EXISTS qso (
 if "service" not in {row[1] for row in db.execute("PRAGMA table_info(qso)")}:
     db.execute("ALTER TABLE qso ADD COLUMN service TEXT NOT NULL DEFAULT 'Unclassified'")
 db.execute("CREATE TABLE IF NOT EXISTS station_profile (service TEXT PRIMARY KEY, callsign TEXT NOT NULL DEFAULT '')")
+db.execute("""CREATE TABLE IF NOT EXISTS repeater (
+ id INTEGER PRIMARY KEY, service TEXT NOT NULL, name TEXT NOT NULL,
+ output_mhz REAL NOT NULL, input_mhz REAL NOT NULL,
+ tone TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '',
+ notes TEXT NOT NULL DEFAULT ''
+)""")
 db.commit()
 
 root = tk.Tk()
@@ -27,8 +33,12 @@ style.configure(".", background="#252a32", foreground="#eeeeee", fieldbackground
 style.configure("Treeview", background="#353c46", foreground="#eeeeee", fieldbackground="#353c46")
 style.map("Treeview", background=[("selected", "#841617")])
 root.configure(background="#252a32")
-frame = ttk.Frame(root, padding=16)
-frame.pack(fill="both", expand=True)
+tabs = ttk.Notebook(root)
+tabs.pack(fill="both", expand=True)
+frame = ttk.Frame(tabs, padding=16)
+tabs.add(frame, text="Log")
+repeaters = ttk.Frame(tabs, padding=16)
+tabs.add(repeaters, text="Repeaters")
 ttk.Label(frame, text="8N HamLog", font=("Arial", 24, "bold")).pack(anchor="w")
 ttk.Label(frame, text="Amateur Radio & GMRS Communications Management").pack(anchor="w")
 service = tk.StringVar(value="Amateur Radio")
@@ -186,5 +196,55 @@ refresh()
 def close():
     db.close()
     root.destroy()
+repeater_columns = ("Service", "Name", "Output MHz", "Input MHz", "Tone", "Location", "Notes")
+repeater_bar = ttk.Frame(repeaters)
+repeater_bar.pack(fill="x", pady=8)
+repeater_table = ttk.Treeview(repeaters, columns=repeater_columns, show="headings")
+for col in repeater_columns:
+    repeater_table.heading(col, text=col)
+    repeater_table.column(col, width=115)
+def refresh_repeaters():
+    repeater_table.delete(*repeater_table.get_children())
+    for row in db.execute("SELECT id,service,name,output_mhz,input_mhz,tone,location,notes FROM repeater ORDER BY service,name"):
+        repeater_table.insert("", "end", iid=str(row[0]), values=row[1:])
+def add_repeater():
+    import math
+    dialog = tk.Toplevel(root)
+    dialog.title("Add New Repeater")
+    dialog.transient(root)
+    dialog.grab_set()
+    entries = {}
+    for i, name in enumerate(repeater_columns):
+        ttk.Label(dialog, text=name).grid(row=i, column=0, padx=10, pady=5, sticky="w")
+        if name == "Service":
+            entry = ttk.Combobox(dialog, values=("Amateur Radio", "GMRS"), state="readonly")
+            entry.set(service.get() if service.get() in ("Amateur Radio", "GMRS") else "Amateur Radio")
+        else:
+            entry = ttk.Entry(dialog, width=36)
+        entry.grid(row=i, column=1, padx=10, pady=5, sticky="ew")
+        entries[name] = entry
+    def save_repeater():
+        try:
+            values = [entries[k].get().strip() for k in repeater_columns]
+            output, input_freq = float(values[2]), float(values[3])
+            if not values[1] or not all(math.isfinite(f) and f > 0 for f in (output, input_freq)):
+                raise ValueError("Enter a name and positive input/output frequencies.")
+            with db:
+                db.execute("INSERT INTO repeater(service,name,output_mhz,input_mhz,tone,location,notes) VALUES(?,?,?,?,?,?,?)",
+                           (values[0], values[1], output, input_freq, *values[4:]))
+        except (ValueError, sqlite3.Error) as exc:
+            messagebox.showerror("Unable to save repeater", str(exc), parent=dialog)
+            return
+        refresh_repeaters()
+        dialog.destroy()
+    ttk.Button(dialog, text="Save Repeater", command=save_repeater).grid(row=7, column=0, padx=10, pady=10)
+    ttk.Button(dialog, text="Cancel", command=dialog.destroy).grid(row=7, column=1, padx=10, pady=10)
+    entries["Name"].focus_set()
+ttk.Button(repeater_bar, text="+ Add New Repeater", command=add_repeater).pack(side="left")
+scroll = ttk.Scrollbar(repeaters, orient="vertical", command=repeater_table.yview)
+scroll.pack(side="right", fill="y")
+repeater_table.configure(yscrollcommand=scroll.set)
+repeater_table.pack(fill="both", expand=True)
+refresh_repeaters()
 root.protocol("WM_DELETE_WINDOW", close)
 root.mainloop()
