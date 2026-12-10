@@ -14,7 +14,7 @@ public class MainActivity extends Activity {
  private android.hardware.usb.UsbDeviceConnection connection;
  private UsbDevice activeDevice;
  private boolean identifying;
- private void identifyRadio(){
+ private void identifyRadio(boolean readBlock){
  if(identifying || connection==null || serialInterface==null){notifyStatus("Configure FTDI first; no concurrent identification.");return;}
  final android.hardware.usb.UsbDeviceConnection c=connection;
  android.hardware.usb.UsbEndpoint in=null,out=null;
@@ -35,7 +35,18 @@ public class MainActivity extends Activity {
  if((data.length!=8&&data.length!=12)||(data[0]&255)!=170||(data[data.length-1]&255)!=221)throw new java.io.IOException("Unexpected identification frame");
  sendByte(c,tx,(byte)6);if(readByte(c,rx,queue)!=6)throw new java.io.IOException("No final ACK");
  StringBuilder hex=new StringBuilder();for(byte b:data)hex.append(String.format(java.util.Locale.US,"%02X ",b&255));
- result="UV-5G handshake accepted: "+hex+" Power-cycle radio before normal use. No memory writes.";
+ if(readBlock){
+ byte[] request={0x53,0,0,0x40};
+ if(c.bulkTransfer(tx,request,request.length,1000)!=request.length)throw new java.io.IOException("Read request failed");
+ int cmd=readByte(c,rx,queue),hi=readByte(c,rx,queue),lo=readByte(c,rx,queue),len=readByte(c,rx,queue);
+ if(cmd!=0x58||hi!=0||lo!=0||len!=64)throw new java.io.IOException("Invalid memory block header");
+ StringBuilder block=new StringBuilder();
+ for(int i=0;i<64;i++)block.append(String.format(java.util.Locale.US,"%02X ",readByte(c,rx,queue)));
+ sendByte(c,tx,(byte)6);
+ final String dump=block.toString();
+ runOnUiThread(()->web.evaluateJavascript("document.getElementById('readBlockResult').textContent="+JSONObject.quote(dump),null));
+ result="Read PASS: 64 bytes at 0000. Power-cycle radio. No memory writes.";
+ }else result="UV-5G handshake accepted: "+hex+" Power-cycle radio before normal use. No memory writes.";
  }catch(Exception e){result="Identification failed: "+e.getMessage()+". Power-cycle radio before retry.";}
  final String msg=result;runOnUiThread(()->{identifying=false;closeCable();notifyStatus(msg);});
  }).start();
@@ -54,7 +65,8 @@ public class MainActivity extends Activity {
  @Override protected void onDestroy(){releaseSerial();if(connection!=null)connection.close();unregisterReceiver(receiver);super.onDestroy();}
  @Override public void onCreate(Bundle b){super.onCreate(b); android.content.IntentFilter filter=new android.content.IntentFilter(permissionAction);filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(receiver,filter,android.content.Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,filter); web=new WebView(this); setContentView(web); web.getSettings().setJavaScriptEnabled(true); web.getSettings().setDomStorageEnabled(true); web.getSettings().setAllowFileAccess(true); web.getSettings().setAllowContentAccess(false); web.getSettings().setAllowFileAccessFromFileURLs(false); web.getSettings().setAllowUniversalAccessFromFileURLs(false); web.setWebViewClient(new WebViewClient(){ @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r){return !r.getUrl().toString().startsWith("file:///android_asset/");}}); web.addJavascriptInterface(new Bridge(),"HamLogAndroid"); web.loadUrl("file:///android_asset/index.html"); }
  public class Bridge {
- @JavascriptInterface public void identifyUV5G(){runOnUiThread(()->identifyRadio());}
+ @JavascriptInterface public void readFirstBlock(){runOnUiThread(()->identifyRadio(true));}
+ @JavascriptInterface public void identifyUV5G(){runOnUiThread(()->identifyRadio(false));}
  @JavascriptInterface public void configureSerialPort(){runOnUiThread(()->configureSerial());}
  @JavascriptInterface public void connectCable(){runOnUiThread(()->{if(identifying)return;UsbManager m=(UsbManager)getSystemService(USB_SERVICE);for(UsbDevice d:m.getDeviceList().values()){if(d.getVendorId()==0x0403 && d.getProductId()==0x6015){if(m.hasPermission(d))openCable(d);else {Intent i=new Intent(permissionAction).setPackage(getPackageName());m.requestPermission(d,android.app.PendingIntent.getBroadcast(MainActivity.this,0,i,android.app.PendingIntent.FLAG_IMMUTABLE));}return;}}notifyStatus("PC-03 cable not found.");});}
  @JavascriptInterface public void disconnectCable(){runOnUiThread(()->{if(!identifying)closeCable();});}
