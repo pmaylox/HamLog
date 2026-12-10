@@ -14,7 +14,7 @@ public class MainActivity extends Activity {
  private android.hardware.usb.UsbDeviceConnection connection;
  private UsbDevice activeDevice;
  private boolean identifying;
- private void identifyRadio(boolean readBlock){
+ private void identifyRadio(boolean readBlock, boolean fullRead){
  if(identifying){notifyStatus("Radio operation already running; wait for result.");return;}
  if(readBlock && connection==null){
  UsbManager m=(UsbManager)getSystemService(USB_SERVICE);
@@ -47,16 +47,25 @@ public class MainActivity extends Activity {
  sendByte(c,tx,(byte)6);if(readByte(c,rx,queue)!=6)throw new java.io.IOException("No final ACK");
  StringBuilder hex=new StringBuilder();for(byte b:data)hex.append(String.format(java.util.Locale.US,"%02X ",b&255));
  if(readBlock){
- byte[] request={0x53,0,0,0x40};
- if(c.bulkTransfer(tx,request,request.length,1000)!=request.length)throw new java.io.IOException("Read request failed");
+ int total=fullRead?2048:64;
+ java.io.ByteArrayOutputStream memory=new java.io.ByteArrayOutputStream();
+ for(int addr=0;addr<total;addr+=64){
+ byte[] request={0x53,(byte)(addr>>8),(byte)addr,0x40};
+ if(c.bulkTransfer(tx,request,request.length,1000)!=request.length)throw new java.io.IOException("Read request failed at "+addr);
+ if(addr!=0 && readByte(c,rx,queue)!=6)throw new java.io.IOException("Missing block ACK at "+addr);
  int cmd=readByte(c,rx,queue),hi=readByte(c,rx,queue),lo=readByte(c,rx,queue),len=readByte(c,rx,queue);
- if(cmd!=0x58||hi!=0||lo!=0||len!=64)throw new java.io.IOException("Invalid memory block header");
+ if(cmd!=0x58||((hi<<8)|lo)!=addr||len!=64)throw new java.io.IOException("Invalid memory block header at "+addr);
+ for(int i=0;i<64;i++)memory.write(readByte(c,rx,queue));
+ sendByte(c,tx,(byte)6);Thread.sleep(50);
+ final int done=memory.size();runOnUiThread(()->notifyStatus("Reading channel memory: "+done+"/"+total+" bytes"));
+ }
+ byte[] bytes=memory.toByteArray();
  StringBuilder block=new StringBuilder();
- for(int i=0;i<64;i++)block.append(String.format(java.util.Locale.US,"%02X ",readByte(c,rx,queue)));
- sendByte(c,tx,(byte)6);
+ if(fullRead){for(int slot=0;slot<128;slot++){int off=slot*16;block.append(String.format(java.util.Locale.US,"%03d  RX %s  TX %s%n",slot,decodeFrequency(bytes,off),decodeFrequency(bytes,off+4)));}}
+ else for(byte b:bytes)block.append(String.format(java.util.Locale.US,"%02X ",b&255));
  final String dump=block.toString();
  runOnUiThread(()->web.evaluateJavascript("document.getElementById('readBlockResult').textContent="+JSONObject.quote(dump),null));
- result="Read PASS: 64 bytes at 0000. Power-cycle radio. No memory writes.";
+ result="Read PASS: "+total+" bytes. Power-cycle radio. No memory writes.";
  }else result="UV-5G handshake accepted: "+hex+" Power-cycle radio before normal use. No memory writes.";
  }catch(Exception e){result="Identification failed: "+e.getMessage()+". Power-cycle radio before retry.";}
  final String msg=result;runOnUiThread(()->{identifying=false;closeCable();notifyStatus(msg);});
@@ -75,9 +84,11 @@ public class MainActivity extends Activity {
  private void openCable(UsbDevice d){releaseSerial();activeDevice=d;if(connection!=null)connection.close(); connection=((UsbManager)getSystemService(USB_SERVICE)).openDevice(d);notifyStatus(connection!=null?"USB access granted; device opened. No radio commands sent.":"USB open failed.");}
  @Override protected void onDestroy(){releaseSerial();if(connection!=null)connection.close();unregisterReceiver(receiver);super.onDestroy();}
  @Override public void onCreate(Bundle b){super.onCreate(b); android.content.IntentFilter filter=new android.content.IntentFilter(permissionAction);filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(receiver,filter,android.content.Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,filter); web=new WebView(this); setContentView(web); web.getSettings().setJavaScriptEnabled(true); web.getSettings().setDomStorageEnabled(true); web.getSettings().setAllowFileAccess(true); web.getSettings().setAllowContentAccess(false); web.getSettings().setAllowFileAccessFromFileURLs(false); web.getSettings().setAllowUniversalAccessFromFileURLs(false); web.setWebViewClient(new WebViewClient(){ @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r){return !r.getUrl().toString().startsWith("file:///android_asset/");}}); web.addJavascriptInterface(new Bridge(),"HamLogAndroid"); web.loadUrl("file:///android_asset/index.html"); }
+ private String decodeFrequency(byte[] b,int off){long value=0;for(int i=3;i>=0;i--){int v=b[off+i]&255;if((v>>4)>9||(v&15)>9)return i==3&&v==255?"Empty/disabled":"Invalid";value=value*100+(v>>4)*10+(v&15);}return String.format(java.util.Locale.US,"%.5f",value/100000.0);}
  public class Bridge {
- @JavascriptInterface public void readFirstBlock(){runOnUiThread(()->identifyRadio(true));}
- @JavascriptInterface public void identifyUV5G(){runOnUiThread(()->identifyRadio(false));}
+ @JavascriptInterface public void readChannelMemory(){runOnUiThread(()->identifyRadio(true,true));}
+ @JavascriptInterface public void readFirstBlock(){runOnUiThread(()->identifyRadio(true,false));}
+ @JavascriptInterface public void identifyUV5G(){runOnUiThread(()->identifyRadio(false,false));}
  @JavascriptInterface public void configureSerialPort(){runOnUiThread(()->configureSerial());}
  @JavascriptInterface public void connectCable(){runOnUiThread(()->{if(identifying)return;UsbManager m=(UsbManager)getSystemService(USB_SERVICE);for(UsbDevice d:m.getDeviceList().values()){if(d.getVendorId()==0x0403 && d.getProductId()==0x6015){if(m.hasPermission(d))openCable(d);else {Intent i=new Intent(permissionAction).setPackage(getPackageName());m.requestPermission(d,android.app.PendingIntent.getBroadcast(MainActivity.this,0,i,android.app.PendingIntent.FLAG_IMMUTABLE));}return;}}notifyStatus("PC-03 cable not found.");});}
  @JavascriptInterface public void disconnectCable(){runOnUiThread(()->{if(!identifying)closeCable();});}
