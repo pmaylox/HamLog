@@ -138,3 +138,14 @@ footer{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space
   border:1px solid #a18b57;
   cursor:not-allowed;
 }
+
+/* Phase 3J.1: searchable memory jump / pending draft navigation */
+.draft-find-results{display:grid;gap:.35rem;margin:.35rem 0 .65rem}
+.draft-jump{display:block;text-align:left;min-height:2.7rem;width:100%;padding:.45rem .6rem;
+ font-size:.83rem;overflow-wrap:anywhere;background:#213748;border:1px solid #6d8997;
+ color:#f4ead4;border-radius:.3rem;cursor:pointer}
+.draft-jump:focus-visible{outline:2px solid #f4d681;outline-offset:1px}
+.draft-jump:active{background:#3a4e60}
+.draft-pending-jump{border-color:#b89b66;background:#2e3541;margin:.35rem 0}
+#draft-find{width:100%;min-height:2.75rem}
+#draft-find-status{margin:.25rem 0 .35rem}

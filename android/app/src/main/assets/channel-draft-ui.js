@@ -19,19 +19,53 @@
       container.append(row);
     }
   }
+  function jumpTo(slotNumber){
+    if(!session || !session.original.has(Number(slotNumber)))return;
+    slot.value=String(slotNumber);
+    chooseSlot();
+    info("Selected memory #"+slotNumber+". Drafts remain saved; unsaved form edits were not kept.");
+    renderSearch();
+  }
+  function renderSearch(){
+    const results=el("draft-find-results"),status=el("draft-find-status");
+    results.replaceChildren();
+    if(!session){status.textContent="Import a backup to search channels.";return;}
+    const query=el("draft-find").value.trim().toUpperCase();
+    if(!query){status.textContent="Enter a memory number, name or receive frequency to find a channel.";return;}
+    const hits=Array.from(session.original.values()).filter(c=>{
+      const proposed=session.current(c.slot);
+      return String(c.slot).includes(query) ||
+        String(c.name).toUpperCase().includes(query) ||
+        String(proposed.name).toUpperCase().includes(query) ||
+        String(c.rxMHz).includes(query);
+    });
+    const shown=hits.slice(0,8);
+    status.textContent=hits.length===0?"No matching memories.":
+      hits.length+" match"+(hits.length===1?"":"es")+(hits.length>8?" — showing first 8":"")+".";
+    for(const c of shown){
+      const proposed=session.current(c.slot);
+      const item=document.createElement("button");item.type="button";item.className="draft-jump";
+      item.textContent="#"+c.slot+" "+c.name+(proposed.name!==c.name?" → "+proposed.name:"")+" · "+c.rxMHz+" MHz";
+      item.addEventListener("click",()=>jumpTo(c.slot));
+      results.append(item);
+    }
+  }
   function refresh(){
     const n=session?session.changes().length:0;
     el("draft-count").textContent=String(n);
     for(const id of ["draft-export","draft-clear"])el(id).disabled=!n;
     el("draft-import").disabled=!session||n>0;
     const rootList=el("draft-list");rootList.replaceChildren();
-    if(!n){rootList.textContent="No draft changes yet.";return;}
+    if(!n){rootList.textContent="No draft changes yet.";renderSearch();return;}
     const head=document.createElement("strong");head.textContent="Pending offline changes";rootList.append(head);
     for(const item of session.changes()){
-      const line=document.createElement("p");
-      line.textContent="#"+item.slot+" "+item.before.name+": "+item.changed.join(", ");
-      rootList.append(line);
+      const btn=document.createElement("button");btn.type="button";btn.className="draft-jump draft-pending-jump";
+      btn.textContent="#"+item.slot+" "+item.before.name+" → "+item.after.name+" ("+item.changed.join(", ")+")";
+      btn.setAttribute("aria-label","Go to pending change in slot "+item.slot);
+      btn.addEventListener("click",()=>jumpTo(item.slot));
+      rootList.append(btn);
     }
+    renderSearch();
   }
   function chooseSlot(){
     el("draft-preview-box").hidden=true;
@@ -63,11 +97,14 @@
       const o=document.createElement("option");o.value=String(c.slot);o.textContent="#"+c.slot+"  "+c.name;slot.append(o);
     }
     slot.disabled=false;
+    el("draft-find").disabled=false;
+    el("draft-find").value="";
     el("draft-source").textContent="Source: "+filename+" (6,144 raw bytes remain unchanged).";
     chooseSlot();refresh();
     info(previously?"A new backup was loaded. "+previously+" unexported draft changes were cleared.":"Backup loaded. Choose a channel, edit a value, and preview it.",!!previously);
   }
   slot.addEventListener("change",()=>{chooseSlot();info("");});
+  el("draft-find").addEventListener("input",renderSearch);
   el("draft-preview").addEventListener("click",()=>{
     try{const p=session.preview(slot.value,readFields());previewCard(p);info("Preview only. No draft saved, no radio bytes changed.");}
     catch(e){el("draft-preview-box").hidden=true;info(e.message,true);}
@@ -138,7 +175,7 @@
   });
   for(const id of Object.values(names))el(id).disabled=true;
   for(const id of ["draft-preview","draft-add","draft-revert","draft-export","draft-clear","draft-import"])el(id).disabled=true;
-  slot.disabled=true;refresh();
+  slot.disabled=true;el("draft-find").disabled=true;refresh();
   function showNativeDraftError(message){info(String(message),true);}
   root.HamLogDraftUI=Object.freeze({setBackup,loadNativeDraftPlan,importDraftJSON,showNativeDraftError});
 })(window);

@@ -24,6 +24,12 @@
 <p id="draft-source" class="draft-muted">Import a UV-5G backup to begin.</p>
 <p class="draft-count-line">Pending changes: <strong id="draft-count">0</strong></p>
 <label>Choose memory<select id="draft-slot" disabled><option>Select a UV-5G backup first</option></select></label>
+<label>Find a memory
+<input type="search" id="draft-find" placeholder="Slot 27, OKC650, or 462.650" autocomplete="off" disabled aria-describedby="draft-find-hint">
+</label>
+<p id="draft-find-hint" class="draft-muted">Search 55 channel memories. Tap a result to load it; unsaved form edits will be replaced.</p>
+<p id="draft-find-status" class="draft-muted" role="status" aria-live="polite"></p>
+<div id="draft-find-results" class="draft-find-results" aria-label="Matching radio memories"></div>
 <div class="draft-cols">
 <label>Channel name (max 7)<input id="draft-name" maxlength="7" disabled></label>
 <label>RX frequency (MHz)<input id="draft-rx" inputmode="decimal" disabled></label>
