@@ -72,3 +72,7 @@ footer{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space
 .channel-result-info{color:#eddd9e;font-size:.72rem;margin-top:.2rem}
 .channel-empty{color:#c8d5e0;font-size:.8rem;padding:.5rem}
 @media(max-width:390px){.channel-filters{grid-template-columns:1fr}}
+
+/* Phase 3G.2 import diagnostics */
+.channel-import-feedback{padding:.55rem .65rem;margin:.3rem 0 .55rem;border:1px solid #cd7456;border-radius:.3rem;background:#47201b;color:#ffe1cc;font-size:.83rem;white-space:normal;overflow-wrap:anywhere}
+.channel-import-feedback[hidden]{display:none}

@@ -29,7 +29,28 @@
     }
     if(!rows.length)add(list,"channel-empty","No matching channels.","p");
   }
-  function showImportError(msg){status(msg,true);}
+  function feedback(message,error=false){
+    const n=el("channel-import-feedback");if(n){n.hidden=!message;n.textContent=String(message||"");n.style.borderColor=error?"#d88461":"#85c2a8";n.style.background=error?"#47201b":"#123728";}
+  }
+  function showImportError(msg){status(msg,true);feedback(msg,true);}
+  function loadNativeSelectedBackup(filename){
+    if(!root.HamLogAndroid || typeof root.HamLogAndroid.consumeImportedRadioBackup!=="function"){
+      showImportError("Android import bridge unavailable. Reinstall the current Phase 3G test APK.");
+      return "error: Android import bridge unavailable";
+    }
+    try{
+      const raw=root.HamLogAndroid.consumeImportedRadioBackup();
+      if(typeof raw!=="string"||!raw.length){
+        showImportError("No file data was received from Android. Reopen the JSON backup.");
+        return "error: No file data received";
+      }
+      if(loadBackupData(raw,filename)) return "ok";
+      return "error: "+el("channel-status").textContent;
+    }catch(e){
+      const message="Android import failed: "+(e?.message||String(e));
+      showImportError(message);return "error: "+message;
+    }
+  }
   function loadBackupData(input,filename="UV-5G backup"){
     try{
       const result=model.parseBackup(input);
@@ -37,9 +58,9 @@
       el("channel-source").textContent=String(filename)+": "+result.bytes.toLocaleString()+" memory bytes validated. No data written.";
       el("channel-total").textContent=result.channels.length;
       el("channel-warning-count").textContent=result.channels.filter(c=>model.flagsFor(c).length).length;
-      status("Loaded "+result.channels.length+" channel records (read only).");
+      status("Loaded "+result.channels.length+" channel records (read only).");feedback("Loaded "+result.channels.length+" UV-5G channels from "+filename+". No radio memory changed.");
       render();return true;
-    }catch(e){showImportError("Backup not loaded: "+(e&&e.message?e.message:String(e)));return false;}
+    }catch(e){showImportError("Backup not loaded from "+filename+": "+(e&&e.message?e.message:String(e)));return false;}
   }
   el("channel-last-read").addEventListener("click",()=>{
     if(root.HamLogAndroid&&typeof root.HamLogAndroid.loadLatestRadioRead==="function"){
@@ -49,7 +70,7 @@
     }
     showImportError("Last Advanced Read is available only inside the Android test app.");
   });
-  el("channel-import").addEventListener("click",()=>{status("Opening Android file picker. Choose your UV5G-main-memory JSON backup.");
+  el("channel-import").addEventListener("click",()=>{feedback("");status("Opening Android file picker. Choose your UV5G-main-memory JSON backup.");
     if(root.HamLogAndroid&&typeof root.HamLogAndroid.chooseRadioBackup==="function"){
       try{root.HamLogAndroid.chooseRadioBackup();return;}catch(e){showImportError("Android picker error: "+e.message);return;}
     }
@@ -65,5 +86,5 @@
   });
   for(const input of [search,category,warnings])input.addEventListener("input",render);
   render();
-  root.HamLogChannelReviewUI=Object.freeze({loadBackupData,showImportError});
+  root.HamLogChannelReviewUI=Object.freeze({loadBackupData,loadNativeSelectedBackup,showImportError});
 })(window);

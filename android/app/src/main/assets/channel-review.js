@@ -24,6 +24,7 @@
   }
   function parseBackup(value){
     const d=typeof value==="string"?JSON.parse(value):value;
+    if(d&&d.type==="8n-hamlog-mobile")throw Error("That is a HamLog contact export, not a radio-memory backup. Select UV5G-main-memory-*.json.");
     if(!d||d.format!=="HamLog UV5G main memory v1"||d.startAddress!==0||d.byteCount!==6144||!Array.isArray(d.channels))
       throw Error("Unexpected backup format; expected HamLog UV5G main memory v1, 6,144 bytes.");
     if(typeof d.rawBase64!=="string")throw Error("Raw memory image missing.");

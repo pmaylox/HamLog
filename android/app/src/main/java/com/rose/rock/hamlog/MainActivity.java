@@ -13,6 +13,7 @@ import java.io.ByteArrayOutputStream;
 import org.json.*;
 public class MainActivity extends Activity {
  private WebView web; private String pending;
+ private final java.util.concurrent.atomic.AtomicReference<String> pendingRadioImport = new java.util.concurrent.atomic.AtomicReference<>();
  private android.hardware.usb.UsbDeviceConnection connection;
  private UsbDevice activeDevice;
  private boolean identifying;
@@ -131,6 +132,7 @@ public class MainActivity extends Activity {
    if(channelBackup==null){web.evaluateJavascript("window.HamLogChannelReviewUI.showImportError("+JSONObject.quote("No completed Advanced Read in this app session. Import a backup or run Read Advanced.")+")",null);return;}
    web.evaluateJavascript("window.HamLogChannelReviewUI.loadBackupData("+JSONObject.quote(channelBackup)+","+JSONObject.quote("Last Advanced Read")+")",null);
  });}
+ @JavascriptInterface public String consumeImportedRadioBackup(){return pendingRadioImport.getAndSet(null);}
  @JavascriptInterface public void saveExport(String name,String data){runOnUiThread(()->{if(pending!=null)return;pending=data;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,name);startActivityForResult(i,42);});}
  }
  @Override protected void onActivityResult(int r,int c,Intent i){super.onActivityResult(r,c,i);if(r==43){
@@ -145,14 +147,16 @@ public class MainActivity extends Activity {
       if(cursor!=null&&cursor.moveToFirst())displayName=cursor.getString(0);
     }catch(Exception ignored){}
     final String label=(displayName==null||displayName.isEmpty())?"Selected Android document":displayName;
-    final String command="(function(){"+
-      "if(!window.HamLogChannelReviewUI)return 'missing viewer';"+
-      "return window.HamLogChannelReviewUI.loadBackupData("+JSONObject.quote(json)+","+JSONObject.quote(label)+")?'loaded':'rejected';"+
-      "})()";
-    web.evaluateJavascript(command,value->{
-      if("\"loaded\"".equals(value))notifyStatus("Backup imported successfully. Read-only channel review updated.");
-      else if("\"missing viewer\"".equals(value))notifyStatus("Import error: channel-review UI unavailable.");
-      else notifyStatus("Backup could not be loaded. See Channel Review for details.");
+    pendingRadioImport.set(json);
+    final String script="(function(){"+
+       "if(!window.HamLogChannelReviewUI)return 'error: Channel Review UI unavailable';"+
+       "return window.HamLogChannelReviewUI.loadNativeSelectedBackup("+JSONObject.quote(label)+");"+
+       "})()";
+    web.evaluateJavascript(script,value->{
+      String message;
+      try{message=new JSONArray("["+value+"]").getString(0);}catch(Exception ex){message="error: Import result unavailable";}
+      if("ok".equals(message))notifyStatus("UV-5G backup imported. Channel Review loaded.");
+      else notifyStatus("JSON import: "+message);
     });
   }catch(Exception e){web.evaluateJavascript("window.HamLogChannelReviewUI.showImportError("+JSONObject.quote("Unable to read backup: "+e.getMessage())+")",null);}
   return;
