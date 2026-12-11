@@ -70,7 +70,9 @@
       el("channel-total").textContent=result.channels.length;
       el("channel-warning-count").textContent=result.channels.filter(c=>model.flagsFor(c).length).length;
       status("Loaded "+result.channels.length+" channel records (read only).");feedback("Loaded "+result.channels.length+" UV-5G channels from "+filename+". No radio memory changed.");
-      render();return true;
+      render();
+      if(root.HamLogDraftUI&&typeof root.HamLogDraftUI.setBackup==="function")root.HamLogDraftUI.setBackup(result,filename);
+      return true;
     }catch(e){showImportError("Backup not loaded from "+filename+": "+(e&&e.message?e.message:String(e)));return false;}
   }
   el("channel-last-read").addEventListener("click",()=>{

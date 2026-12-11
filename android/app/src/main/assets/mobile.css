@@ -98,3 +98,29 @@ footer{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space
 .channel-result-details{padding:.52rem .6rem .6rem}
 .channel-result-details .channel-result-value{font-size:.8rem}
 .channel-result-compact>summary:focus-visible{outline:2px solid #ffe69a;outline-offset:1px}
+
+/* Phase 3I - separate, offline-only draft UI */
+.draft-panel{border:1px solid #ac8b50;border-radius:.4rem;margin:.65rem 0;background:#10222f}
+.draft-panel>summary{display:flex;justify-content:space-between;align-items:center;gap:.3rem;list-style:none;cursor:pointer;padding:.75rem .6rem;color:#ffe0a0;font-weight:700;min-height:3.1rem}
+.draft-panel>summary::-webkit-details-marker{display:none}
+.draft-panel[open]>summary{background:#233448;border-bottom:1px solid #806948}
+.draft-readonly{font-size:.61rem;border:1px solid #e4b46e;border-radius:.2rem;padding:.12rem .32rem;color:#efc79a;white-space:nowrap}
+.draft-body{padding:.65rem}
+.draft-warning{border-left:3px solid #d3af65;padding:.45rem .55rem;margin:.35rem 0 .7rem;background:#302a21;font-size:.78rem;color:#f4ddba}
+.draft-muted,.draft-count-line{font-size:.77rem;color:#c0d6df;margin:.45rem 0}
+.draft-count-line strong{color:#ffe0a0}
+.draft-cols,.draft-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem}
+.draft-body label{font-size:.76rem}
+.draft-body input,.draft-body select{font-size:.95rem;min-width:0}
+.draft-body input:read-only{border-color:#b29157;color:#c9dbdc}
+.draft-buttons{margin:.55rem 0}
+.draft-buttons button{font-size:.85rem}
+#draft-add,#draft-export{color:#231d13;background:linear-gradient(#ffe9a5,#c79d35);border-color:#d9b56d}
+#draft-clear{width:100%;font-size:.82rem}
+.draft-status{font-size:.8rem;color:#b9e3d2;min-height:1.3rem;overflow-wrap:anywhere;margin:.2rem 0}
+.draft-status.invalid{color:#ffb19f}
+.draft-preview-box{border:1px solid #657985;border-radius:.3rem;padding:.55rem;font-size:.78rem;background:#1a3040;overflow-wrap:anywhere}
+.draft-preview-box>div{padding-top:.3rem}
+.draft-list{font-size:.77rem;color:#d1e0e5;margin:.65rem 0}
+.draft-list p{border-top:1px solid #385065;padding:.4rem 0}
+@media(max-width:390px){.draft-cols{grid-template-columns:1fr}}

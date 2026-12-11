@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#730b17"><title>8N HamLog Mobile</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="mobile.css"><script src="mobile.js" defer></script><script src="channel-review.js" defer></script><script src="channel-review-ui.js" defer></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#730b17"><title>8N HamLog Mobile</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="mobile.css"><script src="mobile.js" defer></script><script src="channel-review.js" defer></script><script src="channel-review-ui.js" defer></script><script src="channel-draft.js" defer></script><script src="channel-draft-ui.js" defer></script></head>
 <body><header><div class="emblem" aria-hidden="true">8N</div><div><h1>8N HamLog</h1><p>Amateur Radio &amp; GMRS</p></div><span class="local">● Local log</span></header>
 <nav aria-label="Field log"><button type="button" data-page="operate" aria-pressed="true">⌂ Logbook</button><button type="button" data-page="field" aria-pressed="false">◉ Repeater Test</button><button type="button" data-page="transfer" aria-pressed="false">⇄ Transfer</button><button type="button" data-page="radio" aria-pressed="false">Radio Tools</button></nav>
 <main><section id="operate"><div class="services" aria-label="Radio service"><button type="button" data-service="Amateur Radio" aria-pressed="true"><b>Amateur Radio</b><small>HF · VHF · UHF · Digital</small></button><button type="button" data-service="GMRS" aria-pressed="false"><b>GMRS</b><small>Channels · Repeaters · Tones</small></button></div>
@@ -17,5 +17,33 @@
 <div class="channel-metrics"><div><strong id="channel-total">—</strong><small>Stored channels</small></div><div><strong id="channel-matching">—</strong><small>Visible</small></div><div><strong id="channel-warning-count">—</strong><small>Primary warnings</small></div></div>
 <div class="channel-filters"><label>Search channels<input type="search" id="channel-query" placeholder="OKC650, 462.650, 141.3"></label><label>Category<select id="channel-category"><option>All</option><option>GMRS Simplex</option><option>GMRS Repeaters</option><option>Ham / Satellite RX</option><option>Weather / Receive</option></select></label></div>
 <label class="channel-checkbox"><input type="checkbox" id="channel-warnings-only"> Show primary warnings only</label>
-<p id="channel-status" role="status" aria-live="polite" class="channel-status"></p><div id="channel-results" class="channel-results" aria-label="Read-only channel list"></div>
+<p id="channel-status" role="status" aria-live="polite" class="channel-status"></p><details id="draft-panel" class="draft-panel">
+<summary>Phase 3I · Channel Draft Editor <span class="draft-readonly">OFFLINE ONLY</span></summary>
+<div class="draft-body">
+<p class="draft-warning">Create a proposed channel-edit plan. The original UV-5G backup is never edited. Plans are NOT radio-memory files and cannot be transmitted or flashed to your radio.</p>
+<p id="draft-source" class="draft-muted">Import a UV-5G backup to begin.</p>
+<p class="draft-count-line">Pending changes: <strong id="draft-count">0</strong></p>
+<label>Choose memory<select id="draft-slot" disabled><option>Select a UV-5G backup first</option></select></label>
+<div class="draft-cols">
+<label>Channel name (max 7)<input id="draft-name" maxlength="7" disabled></label>
+<label>RX frequency (MHz)<input id="draft-rx" inputmode="decimal" disabled></label>
+</div>
+<div class="draft-cols">
+<label>TX frequency / marker<input id="draft-tx" inputmode="decimal" disabled></label>
+<label>TX tone<input id="draft-txtone" placeholder="None, CTCSS 141.3, DCS 306 N" disabled></label>
+</div>
+<div class="draft-cols">
+<label>RX tone<input id="draft-rxtone" placeholder="None, CTCSS 141.3, DCS 306 N" disabled></label>
+<label>Mode<select id="draft-mode" disabled><option>FM</option><option>NFM</option></select></label>
+</div>
+<label>Stored power<select id="draft-power" disabled><option>High</option><option>Low</option></select></label>
+<p id="draft-rule" class="draft-muted">Draft changes will never be written to the radio.</p>
+<div class="draft-buttons"><button type="button" id="draft-preview" disabled>Preview Change</button><button type="button" id="draft-add" disabled>Add to Draft</button></div>
+<p id="draft-status" class="draft-status" role="status" aria-live="polite"></p>
+<div id="draft-preview-box" class="draft-preview-box" hidden></div>
+<div class="draft-buttons"><button type="button" id="draft-revert" disabled>Discard Selected</button><button type="button" id="draft-export" disabled>Export Draft Plan</button></div>
+<button type="button" id="draft-clear" disabled>Discard All Drafts</button>
+<div id="draft-list" class="draft-list"></div>
+<p class="draft-warning">No radio writes, transmit commands, or raw-memory encoding. Review frequency legality, compatibility, and repeater settings separately.</p>
+</div></details><div id="channel-results" class="channel-results" aria-label="Read-only channel list"></div>
 </div></div></section></main><footer><span id="status" role="status">Ready</span><time id="utc"></time></footer></body></html>
