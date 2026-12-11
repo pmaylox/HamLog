@@ -22,6 +22,17 @@
     if(c.name==="GMRS10"&&c.txTone!=="None")a.push("Custom TX tone on simplex memory; verify intentional");
     return a;
   }
+  function displayFor(c){
+    const noTx=c.txMHz==="Empty/disabled";
+    const zeroTx=c.txMHz==="0.00000";
+    const rxOK=Number.isFinite(Number(c.rxMHz))&&Number(c.rxMHz)>0;
+    const txOK=Number.isFinite(Number(c.txMHz))&&Number(c.txMHz)>0;
+    const rxLabel=rxOK?"RX "+c.rxMHz+" MHz":"RX invalid — review required";
+    const txLabel=noTx?"TX not configured in backup":zeroTx?"TX zero marker — status unverified":txOK?"TX "+c.txMHz+" MHz":"TX value invalid — review required";
+    const offsetLabel=rxOK&&txOK?"Offset "+c.offsetMHz:"Offset N/A — no confirmed TX frequency";
+    const powerLabel=noTx?"Stored power: "+c.power+" (not applicable to this RX memory)":zeroTx?"Stored power: "+c.power+" (TX behavior unverified)":c.power+" power";
+    return {rxLabel,txLabel,offsetLabel,powerLabel,noTx,zeroTx};
+  }
   function parseBackup(value){
     const d=typeof value==="string"?JSON.parse(value):value;
     if(d&&d.type==="8n-hamlog-mobile")throw Error("That is a HamLog contact export, not a radio-memory backup. Select UV5G-main-memory-*.json.");
@@ -39,5 +50,5 @@
     }).sort((a,b)=>a.slot-b.slot);
     return {channels,bytes:raw.length,format:d.format};
   }
-  root.HamLogChannelReview=Object.freeze({groupFor,flagsFor,informational,parseBackup});
+  root.HamLogChannelReview=Object.freeze({groupFor,flagsFor,informational,displayFor,parseBackup});
 })(window);

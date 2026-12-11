@@ -21,9 +21,12 @@
       const item=add(list,"channel-result","","article"),head=add(item,"channel-result-header","","div");
       add(head,"channel-result-title","#"+c.slot+"  "+c.name,"strong");
       add(head,"channel-result-group",model.groupFor(c));
-      add(item,"channel-result-value","RX "+c.rxMHz+" MHz  |  TX "+c.txMHz+(/^[0-9]/.test(c.txMHz)?" MHz":""),"div");
-      add(item,"channel-result-value","Offset "+c.offsetMHz+"  |  TX tone "+c.txTone+"  |  RX tone "+c.rxTone,"div");
-      add(item,"channel-result-value",c.mode+"  |  "+c.power+" power","div");
+      const display=model.displayFor(c);
+      add(item,"channel-result-value",display.rxLabel+"  |  "+display.txLabel,"div");
+      add(item,"channel-result-value",display.offsetLabel+"  |  TX tone "+c.txTone+"  |  RX tone "+c.rxTone,"div");
+      add(item,"channel-result-value",c.mode+"  |  "+display.powerLabel,"div");
+      if(display.noTx)add(item,"channel-result-rx-note","Backup contains no configured transmit frequency; receive-only review.","div");
+      if(display.zeroTx)add(item,"channel-result-flags","Do not transmit: 0.00000 TX marker has not been verified as disabled.","div");
       for(const f of model.flagsFor(c))add(item,"channel-result-flags","Review: "+f,"div");
       for(const n of model.informational(c))add(item,"channel-result-info","Note: "+n,"div");
     }
