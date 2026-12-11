@@ -115,17 +115,45 @@ public class MainActivity extends Activity {
  @JavascriptInterface public void disconnectCable(){runOnUiThread(()->{if(!identifying)closeCable();});}
 
  @JavascriptInterface public String usbDevices(){JSONArray a=new JSONArray(); UsbManager m=(UsbManager)getSystemService(USB_SERVICE); for(UsbDevice d:m.getDeviceList().values()){JSONObject j=new JSONObject();try{j.put("vendor",d.getVendorId());j.put("product",d.getProductId());j.put("permission",m.hasPermission(d));a.put(j);}catch(JSONException ignored){}}return a.toString();}
- @JavascriptInterface public void chooseRadioBackup(){runOnUiThread(()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("application/json");i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,43);});}
+ @JavascriptInterface public void chooseRadioBackup(){runOnUiThread(()->{
+   try {
+     Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+     i.setType("*/*"); // Some cloud providers mislabel JSON as text/plain or octet-stream.
+     i.addCategory(Intent.CATEGORY_OPENABLE);
+     i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+     startActivityForResult(i,43);
+     notifyStatus("Choose UV5G-main-memory-*.json in Drive or Downloads. File content will be validated.");
+   }catch(Exception e){
+     web.evaluateJavascript("window.HamLogChannelReviewUI.showImportError("+JSONObject.quote("Unable to open Android file picker: "+e.getMessage())+")",null);
+   }
+ });}
+ @JavascriptInterface public void loadLatestRadioRead(){runOnUiThread(()->{
+   if(channelBackup==null){web.evaluateJavascript("window.HamLogChannelReviewUI.showImportError("+JSONObject.quote("No completed Advanced Read in this app session. Import a backup or run Read Advanced.")+")",null);return;}
+   web.evaluateJavascript("window.HamLogChannelReviewUI.loadBackupData("+JSONObject.quote(channelBackup)+","+JSONObject.quote("Last Advanced Read")+")",null);
+ });}
  @JavascriptInterface public void saveExport(String name,String data){runOnUiThread(()->{if(pending!=null)return;pending=data;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,name);startActivityForResult(i,42);});}
  }
  @Override protected void onActivityResult(int r,int c,Intent i){super.onActivityResult(r,c,i);if(r==43){
-  if(c!=RESULT_OK||i==null||i.getData()==null)return;
+  if(c!=RESULT_OK||i==null||i.getData()==null){notifyStatus("Backup import canceled; no radio data changed.");return;}
   try(InputStream in=getContentResolver().openInputStream(i.getData());ByteArrayOutputStream out=new ByteArrayOutputStream()){
     if(in==null)throw new Exception("Cannot open backup");
     byte[] chunk=new byte[4096];int n,total=0;
     while((n=in.read(chunk))!=-1){total+=n;if(total>131072)throw new Exception("Backup file too large");out.write(chunk,0,n);}
     String json=new String(out.toByteArray(),StandardCharsets.UTF_8);
-    web.evaluateJavascript("window.HamLogChannelReviewUI.loadBackupData("+JSONObject.quote(json)+","+JSONObject.quote("Android file picker")+")",null);
+    String displayName="Selected Android document";
+    try(android.database.Cursor cursor=getContentResolver().query(i.getData(),new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+      if(cursor!=null&&cursor.moveToFirst())displayName=cursor.getString(0);
+    }catch(Exception ignored){}
+    final String label=(displayName==null||displayName.isEmpty())?"Selected Android document":displayName;
+    final String command="(function(){"+
+      "if(!window.HamLogChannelReviewUI)return 'missing viewer';"+
+      "return window.HamLogChannelReviewUI.loadBackupData("+JSONObject.quote(json)+","+JSONObject.quote(label)+")?'loaded':'rejected';"+
+      "})()";
+    web.evaluateJavascript(command,value->{
+      if("\"loaded\"".equals(value))notifyStatus("Backup imported successfully. Read-only channel review updated.");
+      else if("\"missing viewer\"".equals(value))notifyStatus("Import error: channel-review UI unavailable.");
+      else notifyStatus("Backup could not be loaded. See Channel Review for details.");
+    });
   }catch(Exception e){web.evaluateJavascript("window.HamLogChannelReviewUI.showImportError("+JSONObject.quote("Unable to read backup: "+e.getMessage())+")",null);}
   return;
  }

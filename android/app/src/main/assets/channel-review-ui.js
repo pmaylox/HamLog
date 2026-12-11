@@ -41,9 +41,17 @@
       render();return true;
     }catch(e){showImportError("Backup not loaded: "+(e&&e.message?e.message:String(e)));return false;}
   }
-  el("channel-import").addEventListener("click",()=>{
+  el("channel-last-read").addEventListener("click",()=>{
+    if(root.HamLogAndroid&&typeof root.HamLogAndroid.loadLatestRadioRead==="function"){
+      status("Loading the most recent Advanced Read...");
+      try{root.HamLogAndroid.loadLatestRadioRead();return;}
+      catch(e){showImportError("Could not load last Advanced Read: "+e.message);return;}
+    }
+    showImportError("Last Advanced Read is available only inside the Android test app.");
+  });
+  el("channel-import").addEventListener("click",()=>{status("Opening Android file picker. Choose your UV5G-main-memory JSON backup.");
     if(root.HamLogAndroid&&typeof root.HamLogAndroid.chooseRadioBackup==="function"){
-      try{root.HamLogAndroid.chooseRadioBackup();return;}catch(e){showImportError("Android file chooser unavailable; choose a file manually.");}
+      try{root.HamLogAndroid.chooseRadioBackup();return;}catch(e){showImportError("Android picker error: "+e.message);return;}
     }
     el("channel-file-fallback").click();
   });
