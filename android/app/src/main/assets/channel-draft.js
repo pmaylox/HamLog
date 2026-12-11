@@ -42,8 +42,47 @@
     function preview(slot,values){const o=original.get(Number(slot));if(!o)throw Error("Unknown slot.");return validate(o,values);}
     function apply(slot,values){const d=preview(slot,values);if(d.changed.length)drafts.set(d.slot,d);else drafts.delete(d.slot);return d;}
     function changes(){return Array.from(drafts.values()).sort((a,b)=>a.slot-b.slot);}
+    function importPlan(value){
+      if(drafts.size)throw Error("Existing pending drafts must be exported or discarded before importing another plan.");
+      let plan;
+      try{plan=typeof value==="string"?JSON.parse(value):value;}catch(e){throw Error("Selected file is not valid JSON.");}
+      if(!plan||plan.format!=="8N HamLog UV5G OFFLINE draft plan v1"||plan.type!=="offline-channel-draft")
+        throw Error("Not an 8N HamLog offline draft plan. Choose UV5G-OFFLINE-DRAFT-*.json.");
+      if(plan.writeCompatible!==false||plan.rawMemoryIncluded!==false||Object.prototype.hasOwnProperty.call(plan,"rawBase64"))
+        throw Error("Unsafe plan format: raw radio images and write-compatible plans are prohibited.");
+      if(plan.sourceRawByteCount!==6144||plan.sourceChannelCount!==original.size)
+        throw Error("Draft and loaded backup have different memory sizes/channel counts.");
+      if(plan.sourceFileName!==String(filename||"UV5G backup"))
+        throw Error("Draft was created from a different backup filename. Load the matching original backup first.");
+      if(!Array.isArray(plan.changes)||plan.changes.length<1||plan.changes.length>original.size)
+        throw Error("Draft must contain 1 to "+original.size+" channel changes.");
+      const staged=new Map();
+      for(const raw of plan.changes){
+        if(!raw||!Number.isInteger(raw.slot)||staged.has(raw.slot))throw Error("Duplicate or invalid draft memory slot.");
+        const o=original.get(raw.slot);
+        if(!o||!raw.before||!raw.after||!Array.isArray(raw.changed))
+          throw Error("Draft references missing or malformed channel #"+raw.slot);
+        const originalFields=select(o);
+        for(const k of fields){
+          if(typeof raw.before[k]!=="string"||raw.before[k]!==originalFields[k])
+            throw Error("Source channel #"+raw.slot+" differs from saved draft. No draft was imported.");
+        }
+        if(Object.keys(raw.before).length!==fields.length||Object.keys(raw.after).length!==fields.length)
+          throw Error("Draft channel #"+raw.slot+" contains unknown or missing fields.");
+        const valid=validate(o,raw.after);
+        if(!valid.changed.length||valid.changed.length!==raw.changed.length||
+           valid.changed.some((k,i)=>k!==raw.changed[i]))
+          throw Error("Draft change list for #"+raw.slot+" does not match validated differences.");
+        for(const k of fields){
+          if(valid.after[k]!==raw.after[k])throw Error("Draft field "+k+" for #"+raw.slot+" is not normalized.");
+        }
+        staged.set(raw.slot,valid);
+      }
+      for(const [slot,change] of staged)drafts.set(slot,change);
+      return {count:staged.size,slots:Array.from(staged.keys()).sort((a,b)=>a-b)};
+    }
     return Object.freeze({
-      original,current,preview,apply,changes,
+      original,current,preview,apply,changes,importPlan,
       revoke(slot){drafts.delete(Number(slot));},clear(){drafts.clear();},
       exportPlan(){return {
         format:"8N HamLog UV5G OFFLINE draft plan v1",

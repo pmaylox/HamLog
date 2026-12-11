@@ -14,6 +14,7 @@ import org.json.*;
 public class MainActivity extends Activity {
  private WebView web; private String pending;
  private final java.util.concurrent.atomic.AtomicReference<String> pendingRadioImport = new java.util.concurrent.atomic.AtomicReference<>();
+ private final java.util.concurrent.atomic.AtomicReference<String> pendingDraftImport = new java.util.concurrent.atomic.AtomicReference<>();
  private android.hardware.usb.UsbDeviceConnection connection;
  private UsbDevice activeDevice;
  private boolean identifying;
@@ -133,9 +134,52 @@ public class MainActivity extends Activity {
    web.evaluateJavascript("window.HamLogChannelReviewUI.loadBackupData("+JSONObject.quote(channelBackup)+","+JSONObject.quote("Last Advanced Read")+")",null);
  });}
  @JavascriptInterface public String consumeImportedRadioBackup(){return pendingRadioImport.getAndSet(null);}
+ @JavascriptInterface public String consumeImportedDraftPlan(){return pendingDraftImport.getAndSet(null);}
+ @JavascriptInterface public void chooseDraftPlan(){runOnUiThread(()->{
+   try{
+     Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+     i.setType("*/*"); // Google Drive may label JSON as text/plain.
+     i.addCategory(Intent.CATEGORY_OPENABLE);
+     i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+     startActivityForResult(i,44);
+     notifyStatus("Select UV5G-OFFLINE-DRAFT.json from Phase 3I draft folder.");
+   }catch(Exception e){
+     web.evaluateJavascript("window.HamLogDraftUI.showNativeDraftError("+JSONObject.quote("Could not open draft picker: "+e.getMessage())+")",null);
+   }
+ });}
  @JavascriptInterface public void saveExport(String name,String data){runOnUiThread(()->{if(pending!=null)return;pending=data;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,name);startActivityForResult(i,42);});}
  }
- @Override protected void onActivityResult(int r,int c,Intent i){super.onActivityResult(r,c,i);if(r==43){
+ @Override protected void onActivityResult(int r,int c,Intent i){super.onActivityResult(r,c,i);
+ if(r==44){
+   if(c!=RESULT_OK||i==null||i.getData()==null){notifyStatus("Offline draft import canceled.");return;}
+   try(InputStream in=getContentResolver().openInputStream(i.getData());ByteArrayOutputStream out=new ByteArrayOutputStream()){
+     if(in==null)throw new Exception("Could not open draft file");
+     byte[] buffer=new byte[4096];int count,total=0;
+     while((count=in.read(buffer))!=-1){total+=count;if(total>65536)throw new Exception("Draft file exceeds 64 KiB limit");out.write(buffer,0,count);}
+     String contents=new String(out.toByteArray(),StandardCharsets.UTF_8);
+     String fileName="Selected draft file";
+     try(android.database.Cursor cursor=getContentResolver().query(i.getData(),new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+       if(cursor!=null&&cursor.moveToFirst())fileName=cursor.getString(0);
+     }catch(Exception ignored){}
+     final String label=(fileName==null||fileName.isEmpty())?"Selected draft file":fileName;
+     pendingDraftImport.set(contents);
+     String script="(function(){"+
+       "if(!window.HamLogDraftUI)return 'error: Offline editor unavailable';"+
+       "return window.HamLogDraftUI.loadNativeDraftPlan("+JSONObject.quote(label)+");"+
+       "})()";
+     web.evaluateJavascript(script,value->{
+       String message;
+       try{message=new JSONArray("["+value+"]").getString(0);}catch(Exception ex){message="error: Draft import result unavailable";}
+       if("ok".equals(message))notifyStatus("Offline channel draft imported; radio unchanged.");
+       else notifyStatus("Draft import: "+message);
+     });
+   }catch(Exception e){
+     web.evaluateJavascript("window.HamLogDraftUI.showNativeDraftError("+JSONObject.quote("Draft file unreadable: "+e.getMessage())+")",null);
+     notifyStatus("Draft import failed; radio unchanged.");
+   }
+   return;
+ }
+ if(r==43){
   if(c!=RESULT_OK||i==null||i.getData()==null){notifyStatus("Backup import canceled; no radio data changed.");return;}
   try(InputStream in=getContentResolver().openInputStream(i.getData());ByteArrayOutputStream out=new ByteArrayOutputStream()){
     if(in==null)throw new Exception("Cannot open backup");

@@ -23,6 +23,7 @@
     const n=session?session.changes().length:0;
     el("draft-count").textContent=String(n);
     for(const id of ["draft-export","draft-clear"])el(id).disabled=!n;
+    el("draft-import").disabled=!session||n>0;
     const rootList=el("draft-list");rootList.replaceChildren();
     if(!n){rootList.textContent="No draft changes yet.";return;}
     const head=document.createElement("strong");head.textContent="Pending offline changes";rootList.append(head);
@@ -86,8 +87,50 @@
     const a=document.createElement("a");a.href=url;a.download=filename;a.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);info("Offline draft exported. No radio memory changed.");
   });
+  function importDraftJSON(text,filename){
+    if(!session){info("Import a matching original UV-5G memory backup first.",true);return false;}
+    try{
+      const result=session.importPlan(text);
+      slot.value=String(result.slots[0]);
+      chooseSlot();
+      refresh();
+      const restored=session.changes()[0];
+      previewCard(restored);
+      info("Imported "+result.count+" offline change(s) from "+filename+". Selected #"+result.slots[0]+". No radio memory changed.");
+      return true;
+    }catch(e){info("Draft import rejected: "+(e&&e.message||String(e)),true);return false;}
+  }
+  function loadNativeDraftPlan(filename){
+    if(!root.HamLogAndroid||typeof root.HamLogAndroid.consumeImportedDraftPlan!=="function"){
+      info("Native draft import bridge missing. Install the latest test APK.",true);
+      return "error: Import bridge unavailable";
+    }
+    try{
+      const data=root.HamLogAndroid.consumeImportedDraftPlan();
+      if(typeof data!=="string"||!data){info("Android returned an empty draft file.",true);return "error: Empty draft";}
+      return importDraftJSON(data,filename)?"ok":"error: "+el("draft-status").textContent;
+    }catch(e){info("Native draft import failed: "+e.message,true);return "error: "+e.message;}
+  }
+  el("draft-import").addEventListener("click",()=>{
+    if(!session){info("Import the source radio backup first.",true);return;}
+    if(session.changes().length){info("Discard or export existing draft changes before importing another plan.",true);return;}
+    info("Choose UV5G-OFFLINE-DRAFT.json from your Phase 3I Drive folder.");
+    if(root.HamLogAndroid&&typeof root.HamLogAndroid.chooseDraftPlan==="function"){
+      try{root.HamLogAndroid.chooseDraftPlan();return;}catch(e){info("Android file picker error: "+e.message,true);return;}
+    }
+    el("draft-file-fallback").click();
+  });
+  el("draft-file-fallback").addEventListener("change",e=>{
+    const f=e.target.files&&e.target.files[0];if(!f)return;
+    if(f.size>65536){info("Draft file exceeds the 64 KiB safety limit.",true);e.target.value="";return;}
+    const reader=new FileReader();
+    reader.onload=()=>importDraftJSON(String(reader.result),f.name);
+    reader.onerror=()=>info("Could not read selected draft file.",true);
+    reader.readAsText(f,"UTF-8");e.target.value="";
+  });
   for(const id of Object.values(names))el(id).disabled=true;
-  for(const id of ["draft-preview","draft-add","draft-revert","draft-export","draft-clear"])el(id).disabled=true;
+  for(const id of ["draft-preview","draft-add","draft-revert","draft-export","draft-clear","draft-import"])el(id).disabled=true;
   slot.disabled=true;refresh();
-  root.HamLogDraftUI=Object.freeze({setBackup});
+  function showNativeDraftError(message){info(String(message),true);}
+  root.HamLogDraftUI=Object.freeze({setBackup,loadNativeDraftPlan,importDraftJSON,showNativeDraftError});
 })(window);
