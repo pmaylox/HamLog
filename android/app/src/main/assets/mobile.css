@@ -128,3 +128,13 @@ footer{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space
 /* Phase 3I.6 - visually distinguish offline plan import */
 #draft-import{width:100%;margin:.5rem 0 .2rem;background:linear-gradient(#314353,#22343f);border:1px solid #b89b66;color:#f9dfac;min-height:2.9rem;font-size:.85rem}
 #draft-import:disabled{opacity:.5}
+
+/* Phase 3I.12: protected TX values visible but never focusable / no Android keyboard */
+#draft-tx:disabled {
+  opacity:1;
+  color:#d7e7e8;
+  -webkit-text-fill-color:#d7e7e8;
+  background:#203240;
+  border:1px solid #a18b57;
+  cursor:not-allowed;
+}

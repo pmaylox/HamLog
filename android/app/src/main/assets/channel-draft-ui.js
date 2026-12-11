@@ -41,7 +41,15 @@
     if(!c)return;
     writeFields(session.current(slot.value));
     const protectedTx=["Empty/disabled","0.00000"].includes(c.txMHz);
-    el("draft-tx").readOnly=protectedTx;
+    const txField=el("draft-tx");
+    // readOnly still summons the Android IME; disabled also prevents focus.
+    if(protectedTx && document.activeElement===txField)txField.blur();
+    txField.readOnly=protectedTx;
+    txField.disabled=protectedTx;
+    txField.tabIndex=protectedTx?-1:0;
+    txField.inputMode=protectedTx?"none":"decimal";
+    txField.setAttribute("aria-disabled",String(protectedTx));
+    txField.setAttribute("title",protectedTx?"Protected TX: not editable in offline drafts":"Proposed TX frequency (offline draft only)");
     el("draft-rule").textContent=protectedTx
       ?"Protected TX: cannot enable or change a disabled/zero-valued transmit field in this phase."
       :"Offline TX planning only. This app does not check transmission legality or program the radio.";
