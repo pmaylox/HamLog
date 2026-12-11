@@ -47,3 +47,28 @@ footer{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space
 #status.error{color:#ffaaa1}
 :focus-visible{outline:2px solid #ffe69a;outline-offset:2px}
 [hidden]{display:none!important}
+
+/* Phase 3G read-only channel review */
+.read-only-badge{float:right;font-size:.64rem;color:#ffeca8;border:1px solid #e1ba66;padding:.12rem .3rem;border-radius:.23rem}
+.channel-review{padding:.7rem .65rem}
+.channel-safety{font-size:.8rem;color:#dfd1a4;border-left:3px solid #cba551;padding:.4rem .5rem;background:#26303a;margin-bottom:.65rem}
+.channel-import{display:block;width:100%;background:linear-gradient(#ffe59f,#d6a82e);color:#24200f;border-color:#e2c178}
+.channel-source,.channel-status{font-size:.78rem;color:#bbcedb;margin:.5rem 0;overflow-wrap:anywhere}
+.channel-status.error{color:#ffb9ae}
+.channel-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.3rem;margin:.65rem 0}
+.channel-metrics>div{background:#132b3b;border:1px solid #395f79;border-radius:.35rem;text-align:center;padding:.46rem .25rem}
+.channel-metrics strong{display:block;font-size:1.4rem;color:#e6cf8b}
+.channel-metrics small{color:#c5d3de}
+.channel-filters{display:grid;grid-template-columns:1.2fr 1fr;gap:.4rem}
+.channel-checkbox{display:flex;align-items:center;gap:.5rem;font-size:.8rem;margin:.4rem 0}
+.channel-checkbox input{width:1.1rem;min-height:auto;margin:0;accent-color:#dcb758}
+.channel-results{display:grid;gap:.45rem;max-height:66vh;overflow-y:auto;overscroll-behavior:contain;padding:.1rem}
+.channel-result{background:#0e2635;border:1px solid #416075;border-radius:.35rem;padding:.52rem .58rem}
+.channel-result-header{display:flex;justify-content:space-between;gap:.5rem;align-items:center}
+.channel-result-title{font-weight:750;color:#ffe4a8}
+.channel-result-group{font-size:.69rem;color:#b4cfdd}
+.channel-result-value{font-size:.8rem;line-height:1.5;overflow-wrap:anywhere}
+.channel-result-flags{color:#ffc29b;font-size:.75rem;margin-top:.2rem}
+.channel-result-info{color:#eddd9e;font-size:.72rem;margin-top:.2rem}
+.channel-empty{color:#c8d5e0;font-size:.8rem;padding:.5rem}
+@media(max-width:390px){.channel-filters{grid-template-columns:1fr}}

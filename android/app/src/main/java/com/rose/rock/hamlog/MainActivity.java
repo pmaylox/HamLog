@@ -8,6 +8,8 @@ import android.webkit.*;
 import android.net.Uri;
 import java.nio.charset.StandardCharsets;
 import java.io.OutputStream;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
 import org.json.*;
 public class MainActivity extends Activity {
  private WebView web; private String pending;
@@ -75,7 +77,7 @@ public class MainActivity extends Activity {
  }
  JSONObject backup=new JSONObject();backup.put("format","HamLog UV5G main memory v1");backup.put("startAddress",0);backup.put("byteCount",bytes.length);backup.put("rawBase64",android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP));backup.put("channels",rows);
  final String saved=backup.toString();final String table=rows.toString();
- runOnUiThread(()->{channelBackup=saved;web.evaluateJavascript("showRadioChannels("+table+")",null);});
+ runOnUiThread(()->{channelBackup=saved;web.evaluateJavascript("showRadioChannels("+table+")",null);web.evaluateJavascript("window.HamLogChannelReviewUI && window.HamLogChannelReviewUI.loadBackupData("+JSONObject.quote(saved)+","+JSONObject.quote("Current UV-5G read")+")",null);});
  block.append("Decoded "+rows.length()+" occupied slots. Main memory backup ready.");
  }else if(fullRead){for(int slot=0;slot<128;slot++){int off=slot*16;block.append(String.format(java.util.Locale.US,"%03d  RX %s  TX %s%n",slot,decodeFrequency(bytes,off),decodeFrequency(bytes,off+4)));}}
  else for(byte b:bytes)block.append(String.format(java.util.Locale.US,"%02X ",b&255));
@@ -113,8 +115,20 @@ public class MainActivity extends Activity {
  @JavascriptInterface public void disconnectCable(){runOnUiThread(()->{if(!identifying)closeCable();});}
 
  @JavascriptInterface public String usbDevices(){JSONArray a=new JSONArray(); UsbManager m=(UsbManager)getSystemService(USB_SERVICE); for(UsbDevice d:m.getDeviceList().values()){JSONObject j=new JSONObject();try{j.put("vendor",d.getVendorId());j.put("product",d.getProductId());j.put("permission",m.hasPermission(d));a.put(j);}catch(JSONException ignored){}}return a.toString();}
+ @JavascriptInterface public void chooseRadioBackup(){runOnUiThread(()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("application/json");i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,43);});}
  @JavascriptInterface public void saveExport(String name,String data){runOnUiThread(()->{if(pending!=null)return;pending=data;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,name);startActivityForResult(i,42);});}
  }
- @Override protected void onActivityResult(int r,int c,Intent i){super.onActivityResult(r,c,i);if(r!=42)return;String data=pending;pending=null;if(c==RESULT_OK&&i!=null&&data!=null){try(OutputStream out=getContentResolver().openOutputStream(i.getData())){out.write(data.getBytes(StandardCharsets.UTF_8));notifyStatus("Export saved.");}catch(Exception e){notifyStatus("Export failed; retry.");}}}
+ @Override protected void onActivityResult(int r,int c,Intent i){super.onActivityResult(r,c,i);if(r==43){
+  if(c!=RESULT_OK||i==null||i.getData()==null)return;
+  try(InputStream in=getContentResolver().openInputStream(i.getData());ByteArrayOutputStream out=new ByteArrayOutputStream()){
+    if(in==null)throw new Exception("Cannot open backup");
+    byte[] chunk=new byte[4096];int n,total=0;
+    while((n=in.read(chunk))!=-1){total+=n;if(total>131072)throw new Exception("Backup file too large");out.write(chunk,0,n);}
+    String json=new String(out.toByteArray(),StandardCharsets.UTF_8);
+    web.evaluateJavascript("window.HamLogChannelReviewUI.loadBackupData("+JSONObject.quote(json)+","+JSONObject.quote("Android file picker")+")",null);
+  }catch(Exception e){web.evaluateJavascript("window.HamLogChannelReviewUI.showImportError("+JSONObject.quote("Unable to read backup: "+e.getMessage())+")",null);}
+  return;
+ }
+ if(r!=42)return;String data=pending;pending=null;if(c==RESULT_OK&&i!=null&&data!=null){try(OutputStream out=getContentResolver().openOutputStream(i.getData())){out.write(data.getBytes(StandardCharsets.UTF_8));notifyStatus("Export saved.");}catch(Exception e){notifyStatus("Export failed; retry.");}}}
  private void notifyStatus(String s){web.evaluateJavascript("status("+JSONObject.quote(s)+")",null);}
 }
