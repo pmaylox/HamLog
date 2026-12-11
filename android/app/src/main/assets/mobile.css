@@ -80,3 +80,21 @@ footer{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space
 /* Phase 3H - make RX-only entries explicit, without modifying exported data */
 .channel-result-rx-note{font-size:.73rem;color:#b9e2c7;border-left:2px solid #5eaa81;padding:.2rem .35rem;margin-top:.25rem}
 .channel-result-flags{overflow-wrap:anywhere}
+
+/* Phase 3H.2 - compact, touch-friendly expandable memory cards */
+.channel-results{max-height:69vh;gap:.36rem}
+.channel-result-compact{display:block;padding:0;overflow:visible}
+.channel-result-compact>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:.6rem;min-height:3.4rem;padding:.53rem .6rem;cursor:pointer;touch-action:manipulation}
+.channel-result-compact>summary::-webkit-details-marker{display:none}
+.channel-result-compact>summary::marker{content:""}
+.channel-summary-identity{min-width:0;display:flex;flex-direction:column;gap:.12rem}
+.channel-summary-identity .channel-result-title{font-size:.96rem}
+.channel-summary-right{display:flex;flex-direction:column;align-items:flex-end;gap:.15rem;flex-shrink:0;max-width:51%}
+.channel-summary-rx{font-size:.78rem;color:#e5eef1;white-space:nowrap}
+.channel-summary-tag{font-size:.62rem;letter-spacing:.04em;padding:.08rem .38rem;border:1px solid #62866c;border-radius:.25rem;color:#c4e9c8;white-space:nowrap}
+.channel-summary-warning{border-color:#d69761;color:#ffce9e;background:#432917}
+.channel-result-compact[open]{border-color:#cfb575}
+.channel-result-compact[open]>summary{border-bottom:1px solid #416075}
+.channel-result-details{padding:.52rem .6rem .6rem}
+.channel-result-details .channel-result-value{font-size:.8rem}
+.channel-result-compact>summary:focus-visible{outline:2px solid #ffe69a;outline-offset:1px}
