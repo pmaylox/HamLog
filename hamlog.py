@@ -600,4 +600,25 @@ antenna_service.trace_add("write",antenna_refresh)
 antenna_filter.trace_add("write",antenna_refresh)
 antenna_refresh()
 
+
+# Phase 4G-2: coordinate-based local NWS forecast.
+local_weather=ttk.Frame(weather_tab)
+local_weather.pack(anchor="w")
+weather_coords=[]
+for label in ("Latitude","Longitude"):
+    ttk.Label(local_weather,text=label).pack(side="left")
+    e=ttk.Entry(local_weather,width=12)
+    e.pack(side="left")
+    weather_coords.append(e)
+def open_local_weather():
+    try:
+        lat,lon=[float(e.get()) for e in weather_coords]
+        if not math.isfinite(lat) or not math.isfinite(lon) or abs(lat)>90 or abs(lon)>180:
+            raise ValueError("Coordinates out of range.")
+        webbrowser.open(f"https://forecast.weather.gov/MapClick.php?lat={lat}&lon={lon}")
+    except ValueError as exc:
+        messagebox.showerror("Local weather",str(exc))
+ttk.Button(local_weather,text="Open local NWS forecast",command=open_local_weather).pack(side="left")
+ttk.Label(weather_tab,text="Coordinates are sent to NWS when opening local weather.").pack(anchor="w")
+
 root.mainloop()
