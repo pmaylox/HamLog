@@ -543,4 +543,61 @@ for label,url in (("Live NWS Radar","https://radar.weather.gov/"),("Warnings & A
     ttk.Button(nws_links,text=label,command=lambda u=url:webbrowser.open(u)).pack(side="left")
 ttk.Label(weather_tab,text="NWS maps open in browser; internet required. Check observation timestamps.").pack(anchor="w")
 
+
+# Phase 4H: independent antenna performance test log.
+db.execute("""CREATE TABLE IF NOT EXISTS antenna_test (
+ id INTEGER PRIMARY KEY, service TEXT, kind TEXT, antenna TEXT, configuration TEXT,
+ frequency REAL, swr REAL, power REAL, distance REAL, bearing REAL,
+ signal TEXT, notes TEXT, utc TEXT)""")
+db.commit()
+antenna_tab=ttk.Frame(tabs,padding=8)
+tabs.add(antenna_tab,text="Antenna Tests")
+antenna_service=tk.StringVar(value="GMRS")
+antenna_kind=tk.StringVar(value="Bench / receive only")
+ttk.Combobox(antenna_tab,textvariable=antenna_service,values=("GMRS","Amateur Radio"),state="readonly").grid(row=0,column=0,sticky="ew")
+ttk.Combobox(antenna_tab,textvariable=antenna_kind,values=("Bench / receive only","Contact successful","Contact unsuccessful"),state="readonly").grid(row=0,column=1,sticky="ew")
+antenna_fields=[]
+for i,label in enumerate(("Antenna / project ID","Configuration / revision","Frequency MHz","SWR","Power W","Distance miles","True bearing degrees","Signal report","Notes")):
+    row=1+i//2
+    col=(i%2)*2
+    ttk.Label(antenna_tab,text=label).grid(row=row,column=col,sticky="w")
+    e=ttk.Entry(antenna_tab,width=22)
+    e.grid(row=row,column=col+1,sticky="ew")
+    antenna_fields.append(e)
+antenna_filter=tk.StringVar()
+antenna_summary=tk.StringVar()
+ttk.Label(antenna_tab,text="Filter antenna").grid(row=7,column=0)
+ttk.Entry(antenna_tab,textvariable=antenna_filter).grid(row=7,column=1)
+ttk.Label(antenna_tab,textvariable=antenna_summary).grid(row=8,column=0,columnspan=4,sticky="w")
+antenna_table=ttk.Treeview(antenna_tab,columns=("UTC","Antenna","Type","MHz","SWR","W","Miles","Bearing","Signal","Revision","Notes"),show="headings")
+for col in antenna_table["columns"]:
+    antenna_table.heading(col,text=col)
+    antenna_table.column(col,width=95)
+def antenna_refresh(*_):
+    antenna_table.delete(*antenna_table.get_children())
+    rows=[r for r in db.execute("SELECT utc,antenna,kind,frequency,swr,power,distance,bearing,signal,configuration,notes FROM antenna_test WHERE service=? ORDER BY id DESC",(antenna_service.get(),)) if antenna_filter.get().lower() in r[1].lower()]
+    for r in rows:
+        antenna_table.insert("","end",values=tuple("" if v is None else v for v in r))
+    swrs=[r[4] for r in rows if r[4] is not None]
+    antenna_summary.set(f"{len(rows)} tests; {sum(r[2]=='Contact successful' for r in rows)} successful contacts"+(f"; lowest SWR {min(swrs):.2f}" if swrs else ""))
+def antenna_save():
+    from datetime import datetime, timezone
+    a,c,f,s,p,d,b,signal,notes=[e.get().strip() for e in antenna_fields]
+    try:
+        vals=[float(v) if v else None for v in (f,s,p,d,b)]
+        if not a or vals[0] is None or vals[0]<=0 or any(v is not None and (not math.isfinite(v) or v<lo or (hi is not None and v>=hi)) for v,lo,hi in zip(vals,(0,1,0,0,0),(None,None,None,None,360))):
+            raise ValueError("Check antenna ID and numeric ranges.")
+        with db:
+            db.execute("INSERT INTO antenna_test(service,kind,antenna,configuration,frequency,swr,power,distance,bearing,signal,notes,utc) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",(antenna_service.get(),antenna_kind.get(),a,c,*vals,signal,notes,datetime.now(timezone.utc).isoformat()))
+        antenna_refresh()
+    except (ValueError,sqlite3.Error) as exc:
+        messagebox.showerror("Antenna test",str(exc))
+ttk.Button(antenna_tab,text="Save Test",command=antenna_save).grid(row=6,column=0)
+antenna_table.grid(row=9,column=0,columnspan=4,sticky="nsew")
+antenna_tab.rowconfigure(9,weight=1)
+ttk.Label(antenna_tab,text="SWR alone does not establish antenna efficiency or gain.").grid(row=10,column=0,columnspan=4)
+antenna_service.trace_add("write",antenna_refresh)
+antenna_filter.trace_add("write",antenna_refresh)
+antenna_refresh()
+
 root.mainloop()
