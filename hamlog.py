@@ -247,4 +247,80 @@ repeater_table.configure(yscrollcommand=scroll.set)
 repeater_table.pack(fill="both", expand=True)
 refresh_repeaters()
 root.protocol("WM_DELETE_WINDOW", close)
+
+# Phase 4A: independent, service-specific contact directory.
+db.execute("""CREATE TABLE IF NOT EXISTS contact_directory (
+ service TEXT NOT NULL, callsign TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
+ location TEXT NOT NULL DEFAULT '', dtmf TEXT NOT NULL DEFAULT '',
+ notes TEXT NOT NULL DEFAULT '', PRIMARY KEY(service,callsign)
+)""")
+db.commit()
+directory = ttk.Frame(tabs, padding=16)
+tabs.add(directory, text="Callsign Directory")
+directory_service = tk.StringVar(value="Amateur Radio")
+ttk.Combobox(directory, textvariable=directory_service, values=("Amateur Radio","GMRS"), state="readonly").pack(anchor="w")
+directory_fields = {}
+for label in ("Callsign","Name","Location","DTMF ID","Notes"):
+    line = ttk.Frame(directory)
+    line.pack(fill="x", pady=3)
+    ttk.Label(line, text=label, width=14).pack(side="left")
+    entry = ttk.Entry(line)
+    entry.pack(side="left", fill="x", expand=True)
+    directory_fields[label] = entry
+directory_table = ttk.Treeview(directory, columns=tuple(directory_fields), show="headings")
+for label in directory_fields:
+    directory_table.heading(label, text=label)
+    directory_table.column(label, width=140)
+def directory_refresh(*_):
+    directory_table.delete(*directory_table.get_children())
+    for record in db.execute("SELECT callsign,name,location,dtmf,notes FROM contact_directory WHERE service=? ORDER BY callsign", (directory_service.get(),)):
+        directory_table.insert("", "end", values=record)
+def directory_save():
+    values = [entry.get().strip() for entry in directory_fields.values()]
+    values[0] = values[0].upper()
+    if not values[0]:
+        messagebox.showerror("Directory", "Enter a callsign.")
+        return
+    try:
+        with db:
+            db.execute("""INSERT INTO contact_directory VALUES (?,?,?,?,?,?)
+                ON CONFLICT(service,callsign) DO UPDATE SET name=excluded.name,
+                location=excluded.location,dtmf=excluded.dtmf,notes=excluded.notes""",
+                (directory_service.get(), *values))
+    except sqlite3.Error as exc:
+        messagebox.showerror("Directory", str(exc))
+        return
+    directory_refresh()
+def directory_select(_=None):
+    selected = directory_table.selection()
+    if selected:
+        for entry, value in zip(directory_fields.values(), directory_table.item(selected[0], "values")):
+            entry.delete(0, "end")
+            entry.insert(0, value)
+def directory_use():
+    selected = directory_table.selection()
+    if not selected:
+        return
+    if editing is not None:
+        messagebox.showinfo("Directory", "Finish or cancel the current log edit first.")
+        return
+    call = directory_table.item(selected[0], "values")[0]
+    service.set(directory_service.get())
+    fields["Call sign"].delete(0, "end")
+    fields["Call sign"].insert(0, call)
+    tabs.select(frame)
+def directory_switch(*_):
+    for entry in directory_fields.values():
+        entry.delete(0, "end")
+    directory_refresh()
+directory_service.trace_add("write", directory_switch)
+directory_table.bind("<<TreeviewSelect>>", directory_select)
+buttons = ttk.Frame(directory)
+buttons.pack(fill="x", pady=8)
+ttk.Button(buttons, text="Save / Update Contact", command=directory_save).pack(side="left")
+ttk.Button(buttons, text="Use in Log", command=directory_use).pack(side="left", padx=8)
+ttk.Button(buttons, text="Clear Form", command=directory_switch).pack(side="left")
+directory_table.pack(fill="both", expand=True)
+directory_refresh()
+
 root.mainloop()
