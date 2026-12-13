@@ -472,4 +472,33 @@ ttk.Label(aprs_tab,text="Relative coordinate plot only; no geographic basemap or
 aprs_list.pack(fill="both",expand=True)
 aprs_refresh()
 
+
+# Phase 4F: equipment profiles, not active hardware drivers.
+db.execute("CREATE TABLE IF NOT EXISTS equipment_selection (id INTEGER PRIMARY KEY CHECK(id=1), model TEXT NOT NULL)")
+db.commit()
+equipment_tab=ttk.Frame(tabs,padding=16)
+tabs.add(equipment_tab,text="Radio Profiles")
+equipment_profiles={
+ "Baofeng UV-5G":"GMRS — Android USB read tools exist; desktop driver not implemented.",
+ "Baofeng BF-5RH Pro":"Amateur — GPS/APRS protocol unverified.",
+ "BTECH GMRS-50PRO":"GMRS — USB and telemetry protocol unverified.",
+ "AnyTone AT-D578UV III Plus":"Amateur — analog/DMR protocol unverified."
+}
+saved_equipment=db.execute("SELECT model FROM equipment_selection WHERE id=1").fetchone()
+equipment_model=tk.StringVar(value=saved_equipment[0] if saved_equipment and saved_equipment[0] in equipment_profiles else "Baofeng UV-5G")
+equipment_detail=tk.StringVar()
+ttk.Label(equipment_tab,text="Active equipment profile").pack(anchor="w")
+ttk.Combobox(equipment_tab,textvariable=equipment_model,values=list(equipment_profiles),state="readonly").pack(fill="x")
+def equipment_refresh(*_):
+    equipment_detail.set(equipment_profiles[equipment_model.get()])
+def equipment_save():
+    with db:
+        db.execute("INSERT OR REPLACE INTO equipment_selection VALUES(1,?)",(equipment_model.get(),))
+    messagebox.showinfo("Equipment","Profile saved locally. No radio commands sent.")
+equipment_model.trace_add("write",equipment_refresh)
+ttk.Label(equipment_tab,textvariable=equipment_detail,wraplength=480).pack(anchor="w",pady=10)
+ttk.Button(equipment_tab,text="Save Equipment Profile",command=equipment_save).pack(anchor="w")
+ttk.Label(equipment_tab,text="Selection does not activate a hardware driver.").pack(anchor="w")
+equipment_refresh()
+
 root.mainloop()
