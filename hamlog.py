@@ -323,4 +323,39 @@ ttk.Button(buttons, text="Clear Form", command=directory_switch).pack(side="left
 directory_table.pack(fill="both", expand=True)
 directory_refresh()
 
+
+# Phase 4C: offline navigation calculator.
+import math
+navigation = ttk.Frame(tabs, padding=16)
+tabs.add(navigation, text="Distance / Grid")
+nav_entries = []
+for label in ("My latitude", "My longitude", "Remote latitude", "Remote longitude"):
+    ttk.Label(navigation, text=label).pack(anchor="w")
+    entry = ttk.Entry(navigation)
+    entry.pack(anchor="w", fill="x", pady=4)
+    nav_entries.append(entry)
+nav_result = tk.StringVar()
+def maidenhead(lat, lon):
+    x, y = min(lon+180,359.999999999), min(lat+90,179.999999999)
+    return (chr(65+int(x//20))+chr(65+int(y//10))
+        +str(int(x%20//2))+str(int(y%10))
+        +chr(97+min(23,int(x%2*12)))+chr(97+min(23,int(y%1*24))))
+def calculate_navigation():
+    try:
+        a,b,c,d = [float(e.get()) for e in nav_entries]
+        if not all(math.isfinite(v) and abs(v)<=limit for v,limit in zip((a,b,c,d),(90,180,90,180))):
+            raise ValueError("Coordinates out of range.")
+        p,q,dl = map(math.radians,(a,c,d-b))
+        h = max(0,min(1,math.sin((q-p)/2)**2+math.cos(p)*math.cos(q)*math.sin(dl/2)**2))
+        km = 12742*math.asin(math.sqrt(h))
+        angle = math.degrees(math.atan2(math.sin(dl)*math.cos(q),math.cos(p)*math.sin(q)-math.sin(p)*math.cos(q)*math.cos(dl)))%360
+        bearing = "Undefined" if h<1e-15 or 1-h<1e-15 or abs(a)==90 else f"{angle:.1f}°"
+        nav_result.set(f"Distance: {km/1.609344:.2f} mi / {km:.2f} km\nInitial true bearing: {bearing}\nMy grid: {maidenhead(a,b)}\nRemote grid: {maidenhead(c,d)}")
+    except ValueError as exc:
+        nav_result.set("")
+        messagebox.showerror("Coordinates",str(exc))
+ttk.Button(navigation,text="Calculate",command=calculate_navigation).pack(anchor="w",pady=8)
+ttk.Label(navigation,textvariable=nav_result).pack(anchor="w")
+ttk.Label(navigation,text="Great-circle distance; not predicted radio range.").pack(anchor="w")
+
 root.mainloop()
