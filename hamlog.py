@@ -535,4 +535,12 @@ ttk.Button(weather_tab,text="Prepare message",command=emergency_prepare).pack(an
 emergency_output.pack(fill="both",expand=True)
 ttk.Label(weather_tab,text="Manual review only. Nothing sent. Not an emergency dispatch service.").pack(anchor="w")
 
+
+import webbrowser
+nws_links=ttk.Frame(weather_tab)
+nws_links.pack(anchor="w")
+for label,url in (("Live NWS Radar","https://radar.weather.gov/"),("Warnings & Alerts","https://www.weather.gov/"),("Forecast Maps","https://www.weather.gov/forecastmaps")):
+    ttk.Button(nws_links,text=label,command=lambda u=url:webbrowser.open(u)).pack(side="left")
+ttk.Label(weather_tab,text="NWS maps open in browser; internet required. Check observation timestamps.").pack(anchor="w")
+
 root.mainloop()
