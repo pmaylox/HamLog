@@ -134,6 +134,8 @@ public class MainActivity extends Activity {
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==71){if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)capturePosition();else notifyStatus("Location permission denied.");}}
  @Override protected void onStop(){stopPosition();super.onStop();}
  public class Bridge {
+ @JavascriptInterface public void openNws(String page){runOnUiThread(()->{String url;switch(page){case "radar":url="https://radar.weather.gov/";break;case "alerts":url="https://www.weather.gov/";break;case "forecast":url="https://www.weather.gov/forecastmaps";break;default:return;}try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){notifyStatus("Unable to open NWS browser.");}});}
+
  @JavascriptInterface public void capturePosition(){runOnUiThread(()->MainActivity.this.capturePosition());}
  @JavascriptInterface public void readAdvanced(){runOnUiThread(()->identifyRadio(true,true,true));}
  @JavascriptInterface public void exportRadioBackup(){runOnUiThread(()->{if(channelBackup==null){notifyStatus("Read advanced memory first.");return;}saveExport("UV5G-main-memory-"+System.currentTimeMillis()+".json",channelBackup);});}
