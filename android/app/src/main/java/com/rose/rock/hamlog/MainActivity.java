@@ -102,11 +102,39 @@ public class MainActivity extends Activity {
  private final android.content.BroadcastReceiver receiver = new android.content.BroadcastReceiver(){ public void onReceive(android.content.Context c, Intent i){ if(permissionAction.equals(i.getAction())) { UsbDevice d=i.getParcelableExtra(UsbManager.EXTRA_DEVICE); if(d!=null && i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED,false)) openCable(d); else notifyStatus("USB permission denied."); } else if(UsbManager.ACTION_USB_DEVICE_DETACHED.equals(i.getAction())) closeCable(); }};
  private void closeCable(){releaseSerial();activeDevice=null;if(connection!=null){connection.close();connection=null;} notifyStatus("USB disconnected.");}
  private void openCable(UsbDevice d){releaseSerial();activeDevice=d;if(connection!=null)connection.close(); connection=((UsbManager)getSystemService(USB_SERVICE)).openDevice(d);notifyStatus(connection!=null?"USB access granted; device opened. No radio commands sent.":"USB open failed.");}
- @Override protected void onDestroy(){releaseSerial();if(connection!=null)connection.close();unregisterReceiver(receiver);super.onDestroy();}
+ @Override protected void onDestroy(){stopPosition();positionHandler.removeCallbacksAndMessages(null);releaseSerial();if(connection!=null)connection.close();unregisterReceiver(receiver);super.onDestroy();}
  @Override public void onCreate(Bundle b){super.onCreate(b); android.content.IntentFilter filter=new android.content.IntentFilter(permissionAction);filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(receiver,filter,android.content.Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,filter); web=new WebView(this); setContentView(web); web.getSettings().setJavaScriptEnabled(true); web.getSettings().setDomStorageEnabled(true); web.getSettings().setAllowFileAccess(true); web.getSettings().setAllowContentAccess(false); web.getSettings().setAllowFileAccessFromFileURLs(false); web.getSettings().setAllowUniversalAccessFromFileURLs(false); web.setWebViewClient(new WebViewClient(){ @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r){return !r.getUrl().toString().startsWith("file:///android_asset/");}}); web.addJavascriptInterface(new Bridge(),"HamLogAndroid"); web.loadUrl("file:///android_asset/index.html"); }
  private String decodeFrequency(byte[] b,int off){long value=0;for(int i=3;i>=0;i--){int v=b[off+i]&255;if((v>>4)>9||(v&15)>9)return i==3&&v==255?"Empty/disabled":"Invalid";value=value*100+(v>>4)*10+(v&15);}return String.format(java.util.Locale.US,"%.5f",value/100000.0);}
  private String decodeTone(byte[] b,int off){int v=(b[off]&255)|((b[off+1]&255)<<8);if(v==0||v==65535)return "None";if(v>=600)return String.format(java.util.Locale.US,"CTCSS %.1f",v/10.0);int[] codes={23,25,26,31,32,36,43,47,51,53,54,65,71,72,73,74,114,115,116,122,125,131,132,134,143,145,152,155,156,162,165,172,174,205,212,223,225,226,243,244,245,246,251,252,255,261,263,265,266,271,274,306,311,315,325,331,332,343,346,351,356,364,365,371,411,412,413,423,431,432,445,446,452,454,455,462,464,465,466,503,506,516,523,526,532,546,565,606,612,624,627,631,632,645,654,662,664,703,712,723,731,732,734,743,754};int i=v>=106?v-106:v-1;return i>=0&&i<codes.length?String.format(java.util.Locale.US,"DCS %03d %s",codes[i],v>=106?"R":"N"):"Unknown ("+v+")";}
+
+ private android.location.LocationListener positionListener;
+ private final android.os.Handler positionHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+ private void stopPosition(){if(positionListener!=null){((android.location.LocationManager)getSystemService(LOCATION_SERVICE)).removeUpdates(positionListener);positionListener=null;}}
+ private void capturePosition(){
+ if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)!=android.content.pm.PackageManager.PERMISSION_GRANTED && checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+ requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION},71);return;}
+ stopPosition();
+ android.location.LocationManager lm=(android.location.LocationManager)getSystemService(LOCATION_SERVICE);
+ try{
+ boolean fine=checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+ String provider=fine&&lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)?android.location.LocationManager.GPS_PROVIDER:android.location.LocationManager.NETWORK_PROVIDER;
+ if(!lm.isProviderEnabled(provider)){notifyStatus("Enable device location or enter coordinates manually.");return;}
+ positionListener=new android.location.LocationListener(){
+ public void onLocationChanged(android.location.Location l){if(positionListener!=this)return;stopPosition();try{JSONObject j=new JSONObject();j.put("lat",l.getLatitude());j.put("lon",l.getLongitude());j.put("accuracy",l.getAccuracy());j.put("time",l.getTime());j.put("source",l.getProvider());web.evaluateJavascript("window.receiveHamLogPosition("+j.toString()+")",null);}catch(JSONException e){notifyStatus("Position unavailable.");}}
+ public void onProviderEnabled(String p){}
+ public void onProviderDisabled(String p){}
+ public void onStatusChanged(String p,int s,Bundle b){}
+ };
+ final android.location.LocationListener request=positionListener;
+ lm.requestLocationUpdates(provider,0,0,request,android.os.Looper.getMainLooper());
+ notifyStatus("Waiting for location fix...");
+ positionHandler.postDelayed(()->{if(positionListener==request){stopPosition();notifyStatus("Location timed out; try outdoors or enter coordinates manually.");}},30000);
+ }catch(Exception e){stopPosition();notifyStatus("Location unavailable: "+e.getMessage());}
+ }
+ @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==71){if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)capturePosition();else notifyStatus("Location permission denied.");}}
+ @Override protected void onStop(){stopPosition();super.onStop();}
  public class Bridge {
+ @JavascriptInterface public void capturePosition(){runOnUiThread(()->MainActivity.this.capturePosition());}
  @JavascriptInterface public void readAdvanced(){runOnUiThread(()->identifyRadio(true,true,true));}
  @JavascriptInterface public void exportRadioBackup(){runOnUiThread(()->{if(channelBackup==null){notifyStatus("Read advanced memory first.");return;}saveExport("UV5G-main-memory-"+System.currentTimeMillis()+".json",channelBackup);});}
  @JavascriptInterface public void readChannelMemory(){runOnUiThread(()->identifyRadio(true,true,false));}
