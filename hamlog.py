@@ -416,4 +416,60 @@ ttk.Label(zones,text="Offline receive-frequency reference only. No radio writes.
 zone_table.pack(fill="both",expand=True)
 zone_refresh()
 
+
+# Phase 4E: manual APRS position review, no radio transmission.
+import re
+db.execute("""CREATE TABLE IF NOT EXISTS aprs_position (
+ id INTEGER PRIMARY KEY, callsign TEXT NOT NULL, lat REAL NOT NULL,
+ lon REAL NOT NULL, received_utc TEXT NOT NULL, packet TEXT NOT NULL)""")
+db.commit()
+aprs_tab=ttk.Frame(tabs,padding=12)
+tabs.add(aprs_tab,text="APRS")
+ttk.Label(aprs_tab,text="Paste received TNC2 uncompressed ! or = position packet").pack(anchor="w")
+aprs_input=ttk.Entry(aprs_tab)
+aprs_input.pack(fill="x")
+aprs_plot=tk.Canvas(aprs_tab,width=420,height=240)
+aprs_plot.pack(fill="x")
+aprs_list=ttk.Treeview(aprs_tab,columns=("Callsign","Latitude","Longitude","Received UTC"),show="headings")
+for col in ("Callsign","Latitude","Longitude","Received UTC"):
+    aprs_list.heading(col,text=col)
+def aprs_refresh():
+    aprs_list.delete(*aprs_list.get_children())
+    rows=list(db.execute("SELECT callsign,lat,lon,received_utc FROM aprs_position ORDER BY id DESC LIMIT 100"))
+    aprs_plot.delete("all")
+    aprs_plot.create_text(15,12,text="N ↑",anchor="w")
+    for row in rows:
+        aprs_list.insert("","end",values=row)
+    if not rows:
+        return
+    latest={row[0]:row for row in reversed(rows)}
+    xs=[r[2] for r in latest.values()]
+    ys=[r[1] for r in latest.values()]
+    dx=max(.001,max(xs)-min(xs))
+    dy=max(.001,max(ys)-min(ys))
+    for call,lat,lon,_ in latest.values():
+        x=20+330*(lon-min(xs))/dx
+        y=210-180*(lat-min(ys))/dy
+        aprs_plot.create_oval(x-4,y-4,x+4,y+4,fill="red")
+        aprs_plot.create_text(x+6,y-7,text=call,anchor="w")
+def aprs_save():
+    from datetime import datetime, timezone
+    packet=aprs_input.get().strip()
+    m=re.fullmatch(r"([A-Z0-9]{1,6}(?:-[0-9]{1,2})?)>[^:\r\n]+:[!=](\d{2})(\d{2}\.\d{2})([NS])([/\\A-Z0-9])(\d{3})(\d{2}\.\d{2})([EW])([!-~])([^\r\n]*)",packet)
+    if not m or len(packet)>512:
+        messagebox.showerror("APRS","Unsupported packet format.")
+        return
+    lat=(int(m[2])+float(m[3])/60)*(-1 if m[4]=="S" else 1)
+    lon=(int(m[6])+float(m[7])/60)*(-1 if m[8]=="W" else 1)
+    if float(m[3])>=60 or float(m[7])>=60 or abs(lat)>90 or abs(lon)>180:
+        messagebox.showerror("APRS","Invalid coordinates.")
+        return
+    with db:
+        db.execute("INSERT INTO aprs_position(callsign,lat,lon,received_utc,packet) VALUES(?,?,?,?,?)",(m[1],lat,lon,datetime.now(timezone.utc).isoformat(),packet))
+    aprs_refresh()
+ttk.Button(aprs_tab,text="Decode & Save Position",command=aprs_save).pack(anchor="w")
+ttk.Label(aprs_tab,text="Relative coordinate plot only; no geographic basemap or live receiver.").pack(anchor="w")
+aprs_list.pack(fill="both",expand=True)
+aprs_refresh()
+
 root.mainloop()
