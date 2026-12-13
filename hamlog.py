@@ -621,4 +621,113 @@ def open_local_weather():
 ttk.Button(local_weather,text="Open local NWS forecast",command=open_local_weather).pack(side="left")
 ttk.Label(weather_tab,text="Coordinates are sent to NWS when opening local weather.").pack(anchor="w")
 
+
+# Phase 4G-3H: desktop map, with network requests isolated from Tk.
+import urllib.request
+import urllib.parse
+import threading
+import queue
+import base64
+map_tab=ttk.Frame(tabs,padding=8)
+tabs.add(map_tab,text="Field Map")
+map_controls=ttk.Frame(map_tab)
+map_controls.pack(fill="x")
+map_lat=tk.StringVar()
+map_lon=tk.StringVar()
+map_radius=tk.StringVar(value="50")
+for label,var in (("Latitude",map_lat),("Longitude",map_lon)):
+    ttk.Label(map_controls,text=label).pack(side="left")
+    ttk.Entry(map_controls,textvariable=var,width=12).pack(side="left")
+ttk.Combobox(map_controls,textvariable=map_radius,values=("25","50","100","250"),state="readonly",width=5).pack(side="left")
+ttk.Label(map_controls,text="mi radius").pack(side="left")
+map_status=tk.StringVar(value="Enter coordinates. Online refresh shares the selected area with NOAA and Esri.")
+map_canvas=tk.Canvas(map_tab,width=480,height=480,bg="#777777")
+map_canvas.pack()
+ttk.Label(map_tab,textvariable=map_status,wraplength=700).pack()
+map_aprs=tk.BooleanVar(value=True)
+map_radar=tk.BooleanVar(value=True)
+map_warn=tk.BooleanVar(value=True)
+map_layers=ttk.Frame(map_tab)
+map_layers.pack()
+map_images={}
+map_queue=queue.Queue()
+map_generation=0
+map_extent=None
+map_busy=False
+def map_draw():
+    map_canvas.delete("all")
+    for key,enabled in (("base",True),("radar",map_radar.get()),("warnings",map_warn.get())):
+        if enabled and key in map_images:
+            map_canvas.create_image(0,0,anchor="nw",image=map_images[key])
+    if map_extent is None:return
+    x,y,d=map_extent
+    map_canvas.create_oval(235,235,245,245,fill="#2463eb",outline="white")
+    if map_aprs.get():
+        seen=set()
+        for call,lat,lon,stamp in db.execute("SELECT callsign,lat,lon,received_utc FROM aprs_position ORDER BY id DESC LIMIT 1000"):
+            if call in seen or not (-85<lat<85 and -180<=lon<=180):continue
+            seen.add(call)
+            px=240+240*(6378137*math.radians(lon)-x)/d
+            py=240-240*(6378137*math.log(math.tan(math.pi/4+math.radians(lat)/2))-y)/d
+            if 0<=px<=480 and 0<=py<=480:
+                map_canvas.create_oval(px-4,py-4,px+4,py+4,fill="#703bc2",outline="white")
+                map_canvas.create_text(px,py+10,text=call,anchor="n",fill="white")
+for label,var in (("Radar",map_radar),("Warnings",map_warn),("Saved APRS",map_aprs)):
+    ttk.Checkbutton(map_layers,text=label,variable=var,command=map_draw).pack(side="left")
+def map_load(online):
+    global map_generation,map_extent,map_busy
+    try:
+        lat,lon=float(map_lat.get()),float(map_lon.get())
+        miles=float(map_radius.get())
+        if not (-75<=lat<=75 and -180<=lon<=180 and miles in (25,50,100,250)):raise ValueError()
+    except ValueError:
+        map_status.set("Enter valid coordinates (latitude within 75 degrees) and radius.")
+        return
+    if online and map_busy:return
+    map_generation+=1
+    generation=map_generation
+    x=6378137*math.radians(lon)
+    y=6378137*math.log(math.tan(math.pi/4+math.radians(lat)/2))
+    d=miles*1609.344/math.cos(math.radians(lat))
+    map_extent=(x,y,d)
+    map_images.clear()
+    map_draw()
+    map_status.set("Offline saved APRS plot; no weather." if not online else "Requesting map layers...")
+    if not online:return
+    map_busy=True
+    bbox=",".join(str(v) for v in (x-d,y-d,x+d,y+d))
+    def worker():
+        for key,url in (
+            ("base","https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/export"),
+            ("radar","https://mapservices.weather.noaa.gov/eventdriven/rest/services/radar/radar_base_reflectivity/MapServer/export"),
+            ("warnings","https://mapservices.weather.noaa.gov/eventdriven/rest/services/WWA/watch_warn_adv/MapServer/export")):
+            try:
+                params=dict(bbox=bbox,bboxSR=3857,imageSR=3857,size="480,480",format="png32",transparent="true",f="image")
+                req=urllib.request.Request(url+"?"+urllib.parse.urlencode(params),headers={"User-Agent":"8N-HamLog/0.4"})
+                with urllib.request.urlopen(req,timeout=15) as response:
+                    data=response.read(4000001)
+                if len(data)>4000000 or not data.startswith(b"\x89PNG\r\n\x1a\n"):raise ValueError("Invalid image")
+                map_queue.put((generation,key,data))
+            except Exception:
+                map_queue.put((generation,key,None))
+        map_queue.put((generation,"done",None))
+    threading.Thread(target=worker,daemon=True).start()
+def map_poll():
+    global map_busy
+    while True:
+        try:g,key,data=map_queue.get_nowait()
+        except queue.Empty:break
+        if key=="done":map_busy=False
+        if g!=map_generation:continue
+        if key=="done":
+            map_status.set("Retrieved "+datetime.now(timezone.utc).isoformat()+"; available layers: "+(", ".join(map_images) or "none")+". Observation/expiry unknown. Verify official NWS alerts.")
+        elif data:
+            try:map_images[key]=tk.PhotoImage(data=base64.b64encode(data).decode("ascii"));map_draw()
+            except tk.TclError:pass
+    root.after(200,map_poll)
+ttk.Button(map_controls,text="Refresh online",command=lambda:map_load(True)).pack(side="left")
+ttk.Button(map_layers,text="Offline plot",command=lambda:map_load(False)).pack(side="left")
+ttk.Label(map_tab,text="Basemap: Esri and contributors. Weather: NOAA/NWS. APRS: saved imports, not live tracking.").pack()
+root.after(200,map_poll)
+
 root.mainloop()
