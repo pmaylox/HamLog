@@ -135,6 +135,14 @@ public class MainActivity extends Activity {
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==71){if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)capturePosition();else notifyStatus("Location permission denied.");}}
  @Override protected void onStop(){stopPosition();super.onStop();}
  public class Bridge {
+ @JavascriptInterface public void fetchRadarFrame(String url,String token){
+ if(!token.matches("[0-9]{1,20}")||!url.startsWith("https://mapservices.weather.noaa.gov/eventdriven/rest/services/radar/radar_base_reflectivity/MapServer/export?")||url.length()>2048)return;
+ new Thread(()->{String result="";try{
+ java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(15000);
+ try{if(c.getResponseCode()!=200)throw new java.io.IOException();try(java.io.InputStream in=c.getInputStream();java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>4000000)throw new java.io.IOException();out.write(b,0,n);}byte[] data=out.toByteArray();if(data.length<8||data[0]!=(byte)137||data[1]!=80||data[2]!=78||data[3]!=71)throw new java.io.IOException();result="data:image/png;base64,"+android.util.Base64.encodeToString(data,android.util.Base64.NO_WRAP);}}finally{c.disconnect();}
+ }catch(Exception ignored){} final String payload=result;runOnUiThread(()->web.evaluateJavascript("window.receiveRadarFrame("+org.json.JSONObject.quote(token)+","+org.json.JSONObject.quote(payload)+")",null));}).start();
+ }
+
  @JavascriptInterface public void captureWeatherPosition(){runOnUiThread(()->{weatherPosition=true;MainActivity.this.capturePosition();});}
  @JavascriptInterface public void openLocalWeather(double lat,double lon){runOnUiThread(()->{if(!Double.isFinite(lat)||!Double.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)return;try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://forecast.weather.gov/MapClick.php?lat="+lat+"&lon="+lon)));}catch(Exception e){notifyStatus("Unable to open local NWS forecast.");}});}
 
