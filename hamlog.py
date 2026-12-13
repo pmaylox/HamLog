@@ -501,4 +501,38 @@ ttk.Button(equipment_tab,text="Save Equipment Profile",command=equipment_save).p
 ttk.Label(equipment_tab,text="Selection does not activate a hardware driver.").pack(anchor="w")
 equipment_refresh()
 
+
+# Phase 4G: offline weather reference and emergency message preparation.
+weather_tab=ttk.Frame(tabs,padding=12)
+tabs.add(weather_tab,text="Weather / Emergency")
+ttk.Label(weather_tab,text="NOAA Weather Radio — receive only (MHz)").pack(anchor="w")
+ttk.Label(weather_tab,text="162.400   162.425   162.450   162.475\n162.500   162.525   162.550").pack(anchor="w")
+ttk.Label(weather_tab,text="No live weather feed or automatic alerts.").pack(anchor="w")
+emergency_checks=[]
+for item in ("Call 911 when available","Identify station and location","Describe emergency and assistance needed","Report injuries and hazards","Confirm receipt; follow responder instructions"):
+    var=tk.BooleanVar()
+    emergency_checks.append(var)
+    ttk.Checkbutton(weather_tab,text=item,variable=var).pack(anchor="w")
+emergency_entries=[]
+for label in ("Station / name","Location / coordinates","Emergency and assistance needed"):
+    ttk.Label(weather_tab,text=label).pack(anchor="w")
+    entry=ttk.Entry(weather_tab)
+    entry.pack(fill="x")
+    emergency_entries.append(entry)
+emergency_output=tk.Text(weather_tab,height=7,wrap="word",state="disabled")
+def emergency_prepare():
+    from datetime import datetime, timezone
+    station,location,details=[e.get().strip() for e in emergency_entries]
+    if not details:
+        messagebox.showerror("Emergency message","Describe the emergency and assistance needed.")
+        return
+    msg=f"Emergency assistance requested\nStation: {station or 'Not specified'}\nLocation: {location or 'Not specified'}\nDetails: {details}\nPrepared UTC: {datetime.now(timezone.utc).isoformat()}"
+    emergency_output.configure(state="normal")
+    emergency_output.delete("1.0","end")
+    emergency_output.insert("1.0",msg)
+    emergency_output.configure(state="disabled")
+ttk.Button(weather_tab,text="Prepare message",command=emergency_prepare).pack(anchor="w")
+emergency_output.pack(fill="both",expand=True)
+ttk.Label(weather_tab,text="Manual review only. Nothing sent. Not an emergency dispatch service.").pack(anchor="w")
+
 root.mainloop()
