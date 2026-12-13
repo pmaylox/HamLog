@@ -110,6 +110,7 @@ public class MainActivity extends Activity {
  private android.location.LocationListener positionListener;
  private final android.os.Handler positionHandler=new android.os.Handler(android.os.Looper.getMainLooper());
  private void stopPosition(){if(positionListener!=null){((android.location.LocationManager)getSystemService(LOCATION_SERVICE)).removeUpdates(positionListener);positionListener=null;}}
+ private boolean weatherPosition=false;
  private void capturePosition(){
  if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)!=android.content.pm.PackageManager.PERMISSION_GRANTED && checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
  requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION},71);return;}
@@ -120,7 +121,7 @@ public class MainActivity extends Activity {
  String provider=fine&&lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)?android.location.LocationManager.GPS_PROVIDER:android.location.LocationManager.NETWORK_PROVIDER;
  if(!lm.isProviderEnabled(provider)){notifyStatus("Enable device location or enter coordinates manually.");return;}
  positionListener=new android.location.LocationListener(){
- public void onLocationChanged(android.location.Location l){if(positionListener!=this)return;stopPosition();try{JSONObject j=new JSONObject();j.put("lat",l.getLatitude());j.put("lon",l.getLongitude());j.put("accuracy",l.getAccuracy());j.put("time",l.getTime());j.put("source",l.getProvider());web.evaluateJavascript("window.receiveHamLogPosition("+j.toString()+")",null);}catch(JSONException e){notifyStatus("Position unavailable.");}}
+ public void onLocationChanged(android.location.Location l){if(positionListener!=this)return;stopPosition();try{JSONObject j=new JSONObject();j.put("lat",l.getLatitude());j.put("lon",l.getLongitude());j.put("accuracy",l.getAccuracy());j.put("time",l.getTime());j.put("source",l.getProvider());web.evaluateJavascript((weatherPosition?"window.receiveWeatherPosition(":"window.receiveHamLogPosition(")+j.toString()+")",null);}catch(JSONException e){notifyStatus("Position unavailable.");}}
  public void onProviderEnabled(String p){}
  public void onProviderDisabled(String p){}
  public void onStatusChanged(String p,int s,Bundle b){}
@@ -134,9 +135,12 @@ public class MainActivity extends Activity {
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==71){if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)capturePosition();else notifyStatus("Location permission denied.");}}
  @Override protected void onStop(){stopPosition();super.onStop();}
  public class Bridge {
+ @JavascriptInterface public void captureWeatherPosition(){runOnUiThread(()->{weatherPosition=true;MainActivity.this.capturePosition();});}
+ @JavascriptInterface public void openLocalWeather(double lat,double lon){runOnUiThread(()->{if(!Double.isFinite(lat)||!Double.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)return;try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://forecast.weather.gov/MapClick.php?lat="+lat+"&lon="+lon)));}catch(Exception e){notifyStatus("Unable to open local NWS forecast.");}});}
+
  @JavascriptInterface public void openNws(String page){runOnUiThread(()->{String url;switch(page){case "radar":url="https://radar.weather.gov/";break;case "alerts":url="https://www.weather.gov/";break;case "forecast":url="https://www.weather.gov/forecastmaps";break;default:return;}try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){notifyStatus("Unable to open NWS browser.");}});}
 
- @JavascriptInterface public void capturePosition(){runOnUiThread(()->MainActivity.this.capturePosition());}
+ @JavascriptInterface public void capturePosition(){runOnUiThread(()->{weatherPosition=false;MainActivity.this.capturePosition();});}
  @JavascriptInterface public void readAdvanced(){runOnUiThread(()->identifyRadio(true,true,true));}
  @JavascriptInterface public void exportRadioBackup(){runOnUiThread(()->{if(channelBackup==null){notifyStatus("Read advanced memory first.");return;}saveExport("UV5G-main-memory-"+System.currentTimeMillis()+".json",channelBackup);});}
  @JavascriptInterface public void readChannelMemory(){runOnUiThread(()->identifyRadio(true,true,false));}
