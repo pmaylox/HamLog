@@ -358,4 +358,62 @@ ttk.Button(navigation,text="Calculate",command=calculate_navigation).pack(anchor
 ttk.Label(navigation,textvariable=nav_result).pack(anchor="w")
 ttk.Label(navigation,text="Great-circle distance; not predicted radio range.").pack(anchor="w")
 
+
+# Phase 4D: offline channel organization.
+db.execute("""CREATE TABLE IF NOT EXISTS channel_zone (
+ service TEXT NOT NULL, zone TEXT COLLATE NOCASE NOT NULL,
+ name TEXT COLLATE NOCASE NOT NULL, frequency REAL NOT NULL CHECK(frequency>0),
+ notes TEXT NOT NULL DEFAULT '', PRIMARY KEY(service,zone,name))""")
+db.commit()
+zones = ttk.Frame(tabs,padding=16)
+tabs.add(zones,text="Channel Zones")
+zone_service = tk.StringVar(value="GMRS")
+ttk.Combobox(zones,textvariable=zone_service,values=("GMRS","Amateur Radio"),state="readonly").pack(anchor="w")
+zone_entries = []
+for label in ("Zone","Channel name","Receive MHz","Notes"):
+    ttk.Label(zones,text=label).pack(anchor="w")
+    entry=ttk.Entry(zones)
+    entry.pack(fill="x")
+    zone_entries.append(entry)
+zone_filter=tk.StringVar()
+ttk.Label(zones,text="Filter zone").pack(anchor="w")
+ttk.Entry(zones,textvariable=zone_filter).pack(fill="x")
+zone_table=ttk.Treeview(zones,columns=("Zone","Name","MHz","Notes"),show="headings")
+for col in ("Zone","Name","MHz","Notes"):
+    zone_table.heading(col,text=col)
+def zone_refresh(*_):
+    zone_table.delete(*zone_table.get_children())
+    for row in db.execute("SELECT zone,name,frequency,notes FROM channel_zone WHERE service=? ORDER BY zone,name",(zone_service.get(),)):
+        if zone_filter.get().lower() in row[0].lower():
+            zone_table.insert("","end",values=row)
+def zone_save():
+    try:
+        zone,name,freq,notes=[e.get().strip() for e in zone_entries]
+        freq=float(freq)
+        if not zone or not name or not math.isfinite(freq) or freq<=0:
+            raise ValueError("Enter zone, channel and positive frequency.")
+        with db:
+            db.execute("""INSERT INTO channel_zone VALUES(?,?,?,?,?)
+            ON CONFLICT(service,zone,name) DO UPDATE SET frequency=excluded.frequency,notes=excluded.notes""",(zone_service.get(),zone,name,freq,notes))
+        zone_refresh()
+    except (ValueError,sqlite3.Error) as exc:
+        messagebox.showerror("Channel zone",str(exc))
+def zone_select(_):
+    selected=zone_table.selection()
+    if selected:
+        for e,v in zip(zone_entries,zone_table.item(selected[0],"values")):
+            e.delete(0,"end")
+            e.insert(0,v)
+def zone_switch(*_):
+    for e in zone_entries:
+        e.delete(0,"end")
+    zone_refresh()
+zone_service.trace_add("write",zone_switch)
+zone_filter.trace_add("write",zone_refresh)
+zone_table.bind("<<TreeviewSelect>>",zone_select)
+ttk.Button(zones,text="Save / Update Channel",command=zone_save).pack(anchor="w",pady=5)
+ttk.Label(zones,text="Offline receive-frequency reference only. No radio writes.").pack(anchor="w")
+zone_table.pack(fill="both",expand=True)
+zone_refresh()
+
 root.mainloop()
