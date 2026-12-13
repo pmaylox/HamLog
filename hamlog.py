@@ -722,12 +722,137 @@ def map_poll():
         if key=="done":
             map_status.set("Retrieved "+datetime.now(timezone.utc).isoformat()+"; available layers: "+(", ".join(map_images) or "none")+". Observation/expiry unknown. Verify official NWS alerts.")
         elif data:
-            try:map_images[key]=tk.PhotoImage(data=base64.b64encode(data).decode("ascii"));map_draw()
+            try:
+                map_images[key]=tk.PhotoImage(data=base64.b64encode(data).decode("ascii"))
+                if key=="radar":desktop_capture()
+                map_draw()
             except tk.TclError:pass
     root.after(200,map_poll)
 ttk.Button(map_controls,text="Refresh online",command=lambda:map_load(True)).pack(side="left")
 ttk.Button(map_layers,text="Offline plot",command=lambda:map_load(False)).pack(side="left")
 ttk.Label(map_tab,text="Basemap: Esri and contributors. Weather: NOAA/NWS. APRS: saved imports, not live tracking.").pack()
 root.after(200,map_poll)
+
+
+# Desktop map parity: link coordinates to existing database records.
+for table in ("repeater","antenna_test"):
+    columns={row[1] for row in db.execute("PRAGMA table_info("+table+")")}
+    for column in ("lat","lon"):
+        if column not in columns:
+            db.execute("ALTER TABLE "+table+" ADD COLUMN "+column+" REAL")
+db.commit()
+map_gmrs=tk.BooleanVar(value=True)
+map_ham=tk.BooleanVar(value=True)
+map_tests=tk.BooleanVar(value=True)
+original_map_draw=map_draw
+def map_draw():
+    original_map_draw()
+    if map_extent is None:return
+    x,y,d=map_extent
+    for table in ("repeater","antenna_test"):
+        query=("SELECT service,name,output_mhz,lat,lon FROM repeater" if table=="repeater" else "SELECT service,antenna,frequency,lat,lon FROM antenna_test")
+        for service,name,freq,lat,lon in db.execute(query):
+            if lat is None or lon is None or not (-85<lat<85 and -180<=lon<=180):continue
+            if table=="repeater" and not (map_gmrs.get() if service=="GMRS" else map_ham.get()):continue
+            if table=="antenna_test" and not map_tests.get():continue
+            px=240+240*(6378137*math.radians(lon)-x)/d
+            py=240-240*(6378137*math.log(math.tan(math.pi/4+math.radians(lat)/2))-y)/d
+            if not (0<=px<=480 and 0<=py<=480):continue
+            color="#087342" if service=="GMRS" else "#a14b00"
+            if table=="repeater":map_canvas.create_polygon(px,py-6,px-6,py+6,px+6,py+6,fill=color,outline="white")
+            else:map_canvas.create_rectangle(px-5,py-5,px+5,py+5,fill="#92400e",outline="white")
+            map_canvas.create_text(px,py+9,text=str(name)+" "+str(freq)+" MHz",anchor="n",fill="white")
+for label,var in (("GMRS",map_gmrs),("Amateur",map_ham),("Antenna tests",map_tests)):
+    ttk.Checkbutton(map_layers,text=label,variable=var,command=map_draw).pack(side="left")
+def map_assign_location():
+    dialog=tk.Toplevel(root)
+    dialog.title("Assign saved record location")
+    kind=tk.StringVar(value="repeater")
+    ttk.Combobox(dialog,textvariable=kind,values=("repeater","antenna_test"),state="readonly").pack()
+    records=ttk.Combobox(dialog,state="readonly",width=65)
+    records.pack()
+    ids=[]
+    def reload(*_):
+        ids.clear()
+        rows=list(db.execute("SELECT id,name,output_mhz FROM repeater" if kind.get()=="repeater" else "SELECT id,antenna,frequency FROM antenna_test ORDER BY id DESC"))
+        ids.extend(r[0] for r in rows)
+        records["values"]=[f"{r[0]}: {r[1]} / {r[2]} MHz" for r in rows]
+        records.set("")
+    kind.trace_add("write",reload)
+    reload()
+    entries=[]
+    for label,value in (("Latitude",map_lat.get()),("Longitude",map_lon.get())):
+        ttk.Label(dialog,text=label).pack()
+        e=ttk.Entry(dialog)
+        e.insert(0,value)
+        e.pack()
+        entries.append(e)
+    def save():
+        try:
+            i=records.current()
+            lat,lon=[float(e.get()) for e in entries]
+            if i<0 or not (-90<=lat<=90 and -180<=lon<=180):raise ValueError("Select a record and valid coordinates.")
+            table=kind.get()
+            if table not in ("repeater","antenna_test"):raise ValueError("Invalid record type")
+            with db:db.execute("UPDATE "+table+" SET lat=?,lon=? WHERE id=?",(lat,lon,ids[i]))
+            map_draw()
+            dialog.destroy()
+        except (ValueError,sqlite3.Error) as exc:messagebox.showerror("Map location",str(exc),parent=dialog)
+    ttk.Button(dialog,text="Save location",command=save).pack()
+ttk.Button(map_layers,text="Assign location",command=map_assign_location).pack(side="left")
+# Session-only radar playback. Images are retained in memory, not refetched.
+desktop_frames=[]
+desktop_frame_key=None
+desktop_play=None
+desktop_collect=None
+desktop_index=0
+desktop_play_status=tk.StringVar(value="No session snapshots.")
+def desktop_capture():
+    global desktop_frame_key,desktop_index
+    if map_extent!=desktop_frame_key:
+        desktop_frames.clear()
+        desktop_frame_key=map_extent
+    desktop_frames.append((map_images["radar"],datetime.now(timezone.utc).isoformat()))
+    del desktop_frames[:-12]
+    desktop_index=len(desktop_frames)-1
+    desktop_play_status.set(f"{len(desktop_frames)} snapshots; retrieval time only.")
+def desktop_show(i):
+    global desktop_index
+    if not desktop_frames or desktop_frame_key!=map_extent:return
+    desktop_index=i%len(desktop_frames)
+    image,stamp=desktop_frames[desktop_index]
+    map_images["radar"]=image
+    map_draw()
+    desktop_play_status.set(f"Frame {desktop_index+1}/{len(desktop_frames)} retrieved {stamp}; other layers not historical.")
+def desktop_tick():
+    global desktop_play
+    desktop_show(desktop_index+1)
+    desktop_play=root.after(800,desktop_tick)
+def desktop_toggle():
+    global desktop_play
+    if desktop_play is not None:
+        root.after_cancel(desktop_play)
+        desktop_play=None
+    elif len(desktop_frames)>1 and desktop_frame_key==map_extent:desktop_tick()
+def desktop_collect_tick():
+    global desktop_collect
+    if tabs.select()==str(map_tab):map_load(True)
+    desktop_collect=root.after(300000,desktop_collect_tick)
+def desktop_collect_toggle():
+    global desktop_collect
+    if desktop_collect is not None:
+        root.after_cancel(desktop_collect)
+        desktop_collect=None
+        collect_button.configure(text="Collect every 5 min")
+    else:
+        collect_button.configure(text="Stop collection")
+        desktop_collect_tick()
+play_controls=ttk.Frame(map_tab)
+play_controls.pack()
+collect_button=ttk.Button(play_controls,text="Collect every 5 min",command=desktop_collect_toggle)
+collect_button.pack(side="left")
+for label,command in (("Previous",lambda:desktop_show(desktop_index-1)),("Play / pause",desktop_toggle),("Next",lambda:desktop_show(desktop_index+1))):
+    ttk.Button(play_controls,text=label,command=command).pack(side="left")
+ttk.Label(map_tab,textvariable=desktop_play_status,wraplength=700).pack()
 
 root.mainloop()
