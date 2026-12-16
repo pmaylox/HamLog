@@ -1,0 +1,23 @@
+name: HamLog Windows desktop
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m py_compile hamlog.py
+      - run: python -m pip install pyinstaller
+      - run: python -m PyInstaller --noconfirm --onefile --windowed --name HamLog hamlog.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HamLog-Windows
+          path: dist/HamLog.exe
+          if-no-files-found: error
