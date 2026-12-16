@@ -634,11 +634,11 @@ map_controls=ttk.Frame(map_tab)
 map_controls.pack(fill="x")
 map_lat=tk.StringVar()
 map_lon=tk.StringVar()
-map_radius=tk.StringVar(value="50")
+map_radius=tk.StringVar(value="10")
 for label,var in (("Latitude",map_lat),("Longitude",map_lon)):
     ttk.Label(map_controls,text=label).pack(side="left")
     ttk.Entry(map_controls,textvariable=var,width=12).pack(side="left")
-ttk.Combobox(map_controls,textvariable=map_radius,values=("25","50","100","250"),state="readonly",width=5).pack(side="left")
+ttk.Combobox(map_controls,textvariable=map_radius,values=("5","10","25","50","100","250"),width=7).pack(side="left")
 ttk.Label(map_controls,text="mi radius").pack(side="left")
 map_status=tk.StringVar(value="Enter coordinates. Online refresh shares the selected area with NOAA and Esri.")
 map_canvas=tk.Canvas(map_tab,width=480,height=480,bg="#777777")
@@ -679,7 +679,7 @@ def map_load(online):
     try:
         lat,lon=float(map_lat.get()),float(map_lon.get())
         miles=float(map_radius.get())
-        if not (-75<=lat<=75 and -180<=lon<=180 and miles in (25,50,100,250)):raise ValueError()
+        if not (-75<=lat<=75 and -180<=lon<=180 and 1<=miles<=500):raise ValueError()
     except ValueError:
         map_status.set("Enter valid coordinates (latitude within 75 degrees) and radius.")
         return
@@ -855,4 +855,59 @@ for label,command in (("Previous",lambda:desktop_show(desktop_index-1)),("Play /
     ttk.Button(play_controls,text=label,command=command).pack(side="left")
 ttk.Label(map_tab,textvariable=desktop_play_status,wraplength=700).pack()
 
+# Desktop map interaction parity
+map_drag=None
+def map_drag_start(event):
+    global map_drag
+    if map_extent is not None:
+        map_drag=(event.x,event.y,map_extent)
+def map_drag_move(event):
+    global map_drag
+    if map_drag is None:return
+    px,py,extent=map_drag
+    map_canvas.move("all",event.x-px,event.y-py)
+    map_drag=(event.x,event.y,extent)
+def map_drag_begin(event):
+    map_drag_start(event)
+    map_canvas._drag_origin=(event.x,event.y)
+def map_drag_end(event):
+    global map_drag
+    if map_drag is None:return
+    x,y,d=map_drag[2]
+    px,py=map_canvas._drag_origin
+    map_drag=None
+    x-=2*d*(event.x-px)/480
+    y+=2*d*(event.y-py)/480
+    map_lat.set(str(max(-75,min(75,math.degrees(2*math.atan(math.exp(y/6378137))-math.pi/2)))))
+    map_lon.set(str((math.degrees(x/6378137)+180)%360-180))
+    map_load(True)
+def map_zoom_step(factor):
+    try:map_radius.set(str(round(max(1,min(500,float(map_radius.get())*factor)),2)))
+    except ValueError:return
+    map_load(True)
+def map_local_center():
+    map_radius.set("10")
+    try:
+        lat,lon=[float(e.get()) for e in weather_coords]
+        if not (-75<=lat<=75 and -180<=lon<=180):raise ValueError()
+        map_lat.set(str(lat));map_lon.set(str(lon))
+    except ValueError:
+        map_status.set("Enter local coordinates in Weather or Field Map.")
+    map_load(True)
+map_canvas.bind("<ButtonPress-1>",map_drag_begin)
+map_canvas.bind("<B1-Motion>",map_drag_move)
+map_canvas.bind("<ButtonRelease-1>",map_drag_end)
+map_canvas.bind("<MouseWheel>",lambda e:map_zoom_step(.8 if e.delta>0 else 1.25))
+map_canvas.bind("<Button-4>",lambda e:map_zoom_step(.8))
+map_canvas.bind("<Button-5>",lambda e:map_zoom_step(1.25))
+ttk.Button(map_layers,text="My Location / 10 mi",command=map_local_center).pack(side="left")
+ttk.Button(map_layers,text="+",command=lambda:map_zoom_step(.8)).pack(side="left")
+ttk.Button(map_layers,text="−",command=lambda:map_zoom_step(1.25)).pack(side="left")
+map_scale=tk.StringVar()
+def map_scale_update(*_):
+    try:map_scale.set(f"{float(map_radius.get()):g} mi radius · {2*float(map_radius.get()):g} mi across")
+    except ValueError:map_scale.set("Enter valid radius")
+map_radius.trace_add("write",map_scale_update)
+map_scale_update()
+ttk.Label(map_tab,textvariable=map_scale).pack()
 root.mainloop()
