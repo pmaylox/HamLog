@@ -910,4 +910,33 @@ def map_scale_update(*_):
 map_radius.trace_add("write",map_scale_update)
 map_scale_update()
 ttk.Label(map_tab,textvariable=map_scale).pack()
+# Synthetic radar demonstration, never operational weather.
+map_simulation=False
+map_sim_tick=0
+def map_sim_draw():
+    global map_sim_tick
+    map_canvas.delete("simulation")
+    if not map_simulation:return
+    for i in range(7):
+        x=(i*67+map_sim_tick*3)%600-60
+        y=75+i*48+22*math.sin(map_sim_tick/15+i)
+        for radius,color in ((48,"#279943"),(31,"#e5bb16"),(15,"#c92d27")):
+            map_canvas.create_oval(x-radius,y-radius,x+radius,y+radius,fill=color,outline="",stipple="gray50",tags="simulation")
+    map_canvas.create_rectangle(0,0,480,25,fill="#a00000",tags="simulation")
+    map_canvas.create_text(240,12,text="SIMULATION — NOT LIVE WEATHER",fill="white",tags="simulation")
+    map_sim_tick+=1
+    root.after(150,map_sim_draw)
+def map_sim_toggle():
+    global map_simulation
+    map_simulation=not map_simulation
+    if map_simulation:
+        map_radar.set(False);map_warn.set(False);map_draw()
+        map_sim_button.configure(text="Stop radar simulation")
+        map_sim_draw()
+    else:
+        map_canvas.delete("simulation")
+        map_sim_button.configure(text="Start radar simulation")
+        map_radar.set(True);map_warn.set(True);map_draw()
+map_sim_button=ttk.Button(map_tab,text="Start radar simulation",command=map_sim_toggle)
+map_sim_button.pack()
 root.mainloop()
