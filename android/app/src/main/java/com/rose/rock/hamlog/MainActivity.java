@@ -135,6 +135,20 @@ public class MainActivity extends Activity {
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==71){if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)capturePosition();else notifyStatus("Location permission denied.");}}
  @Override protected void onStop(){stopPosition();super.onStop();}
  public class Bridge {
+ @JavascriptInterface public void fetchLocalForecast(double lat,double lon,String token){
+ if(!Double.isFinite(lat)||!Double.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180||!token.matches("[0-9]{1,20}"))return;
+ new Thread(()->{String result="";try{
+ JSONObject point=new JSONObject(readNws("https://api.weather.gov/points/"+lat+","+lon));
+ String url=point.getJSONObject("properties").getString("forecast");
+ if(!url.matches("https://api\\.weather\\.gov/gridpoints/[A-Z]{3}/[0-9]+,[0-9]+/forecast"))throw new java.io.IOException("Unexpected forecast URL");
+ result=readNws(url);
+ }catch(Exception ignored){}final String payload=result;runOnUiThread(()->web.evaluateJavascript("window.receiveLocalForecast("+JSONObject.quote(token)+","+JSONObject.quote(payload)+")",null));}).start();
+ }
+ private String readNws(String url)throws Exception{
+ java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();
+ c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(15000);c.setRequestProperty("User-Agent","8N-HamLog (https://github.com/pmaylox/HamLog)");c.setRequestProperty("Accept","application/geo+json");
+ try{if(c.getResponseCode()!=200)throw new java.io.IOException("NWS request failed");try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>2000000)throw new java.io.IOException("Response too large");out.write(b,0,n);}return out.toString("UTF-8");}}finally{c.disconnect();}
+ }
  @JavascriptInterface public void fetchPointAlerts(double lat,double lon,String token){
  if(!Double.isFinite(lat)||!Double.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180||!token.matches("[0-9]{1,20}"))return;
  new Thread(()->{String result="";try{
