@@ -118,8 +118,10 @@ public class MainActivity extends Activity {
  android.location.LocationManager lm=(android.location.LocationManager)getSystemService(LOCATION_SERVICE);
  try{
  boolean fine=checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
- String provider=fine&&lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)?android.location.LocationManager.GPS_PROVIDER:android.location.LocationManager.NETWORK_PROVIDER;
- if(!lm.isProviderEnabled(provider)){notifyStatus("Enable device location or enter coordinates manually.");return;}
+ java.util.ArrayList<String> providers=new java.util.ArrayList<>();
+ if(fine&&lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER))providers.add(android.location.LocationManager.GPS_PROVIDER);
+ if(lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER))providers.add(android.location.LocationManager.NETWORK_PROVIDER);
+ if(providers.isEmpty()){notifyStatus("Enable device location or enter coordinates manually.");return;}
  positionListener=new android.location.LocationListener(){
  public void onLocationChanged(android.location.Location l){if(positionListener!=this)return;stopPosition();try{JSONObject j=new JSONObject();j.put("lat",l.getLatitude());j.put("lon",l.getLongitude());j.put("accuracy",l.getAccuracy());j.put("time",l.getTime());j.put("source",l.getProvider());web.evaluateJavascript((weatherPosition?"window.receiveWeatherPosition(":"window.receiveHamLogPosition(")+j.toString()+")",null);}catch(JSONException e){notifyStatus("Position unavailable.");}}
  public void onProviderEnabled(String p){}
@@ -127,9 +129,14 @@ public class MainActivity extends Activity {
  public void onStatusChanged(String p,int s,Bundle b){}
  };
  final android.location.LocationListener request=positionListener;
- lm.requestLocationUpdates(provider,0,0,request,android.os.Looper.getMainLooper());
+ android.location.Location cached=null;
+ for(String provider:providers){try{android.location.Location l=lm.getLastKnownLocation(provider);if(l!=null&&System.currentTimeMillis()-l.getTime()>=0&&System.currentTimeMillis()-l.getTime()<120000&&(cached==null||l.getTime()>cached.getTime()))cached=l;}catch(Exception ignored){}}
+ if(cached!=null){request.onLocationChanged(cached);return;}
+ int registered=0;
+ for(String provider:providers){try{lm.requestLocationUpdates(provider,0,0,request,android.os.Looper.getMainLooper());registered++;}catch(Exception ignored){}}
+ if(registered==0){stopPosition();notifyStatus("No location provider available; enter coordinates manually.");return;}
  notifyStatus("Waiting for location fix...");
- positionHandler.postDelayed(()->{if(positionListener==request){stopPosition();notifyStatus("Location timed out; try outdoors or enter coordinates manually.");}},30000);
+ positionHandler.postDelayed(()->{if(positionListener==request){stopPosition();notifyStatus("Location timed out; try outdoors or enter coordinates manually.");}},60000);
  }catch(Exception e){stopPosition();notifyStatus("Location unavailable: "+e.getMessage());}
  }
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==71){if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)capturePosition();else notifyStatus("Location permission denied.");}}
