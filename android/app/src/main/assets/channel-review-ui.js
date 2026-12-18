@@ -37,6 +37,35 @@
       if(display.zeroTx)add(detail,"channel-result-flags","Do not transmit: zero-value TX marker has not been verified as disabled.","div");
       for(const flag of flags)add(detail,"channel-result-flags","Review: "+flag,"div");
       for(const note of notes)add(detail,"channel-result-info","Note: "+note,"div");
+      const use=add(detail,"","Use in Logbook (stored channel)","button");
+      use.type="button";
+      use.disabled=!(Number(c.rxMHz)>0&&Number.isFinite(Number(c.rxMHz)));
+      use.addEventListener("click",()=>{
+        if(editingId!==null){status("Finish editing the existing contact before autofill.",true);return;}
+        const f=document.getElementById("contact").elements;
+        const group=model.groupFor(c);
+        const rx=Number(c.rxMHz),tx=Number(c.txMHz);
+        const gmrs=group.startsWith("GMRS")&&((rx>=462.55&&rx<=462.725)||(rx>=467.55&&rx<=467.725));
+        if(!gmrs&&group!=="Ham / Satellite RX"){status("This memory is not a verified logbook service channel.",true);return;}
+        setService(gmrs?"GMRS":"Amateur Radio");
+        const label="#"+c.slot+" "+c.name;
+        const option=new Option(label,label);
+        document.getElementById("presets").add(option);
+        f.channel.value=label;
+        f.frequency.value=c.rxMHz;
+        f.operation.value=Number.isFinite(tx)&&tx>0&&Math.abs(tx-rx)>0.000001?"Repeater":"Simplex";
+        f.mode.value=["FM","NFM"].includes(c.mode)?c.mode:"FM";
+        const tone=/^(CTCSS|DCS)\s+(.+)$/.exec(c.txTone);
+        f.tone_type.value=tone?tone[1]:"";
+        f.tone.value=tone?tone[2].slice(0,12):"";
+        toneState();
+        const metadata="Stored UV-5G memory "+label+" | "+display.rxLabel+" | "+display.txLabel+" | "+display.offsetLabel+" | TX tone: "+c.txTone+" | RX tone: "+c.rxTone+" | Mode: "+c.mode+" | Active A/B unknown; not live telemetry.";
+        const combined=[f.notes.value,metadata].filter(Boolean).join("\n");
+        if(combined.length>2000){status("Notes too long to append channel details. Shorten notes and retry.",true);return;}
+        f.notes.value=combined;
+        document.querySelector('nav button[data-page="operate"]').click();
+        f.callsign.focus();
+      });
     }
     if(!rows.length)add(list,"channel-empty","No matching channels.","p");
   }
