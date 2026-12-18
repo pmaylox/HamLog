@@ -219,9 +219,18 @@ public class MainActivity extends Activity {
      web.evaluateJavascript("window.HamLogDraftUI.showNativeDraftError("+JSONObject.quote("Could not open draft picker: "+e.getMessage())+")",null);
    }
  });}
- @JavascriptInterface public void saveExport(String name,String data){runOnUiThread(()->{if(pending!=null)return;pending=data;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,name);startActivityForResult(i,42);});}
+ @JavascriptInterface public void chooseLogTransfer(){runOnUiThread(()->{try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_LOCAL_ONLY,true);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,45);}catch(Exception e){notifyStatus("Unable to open local file picker.");}});}
+ @JavascriptInterface public void saveLocalLog(String name,String data){runOnUiThread(()->{if(android.os.Build.VERSION.SDK_INT<29){saveExport(name,data);return;}Uri uri=null;try{android.content.ContentValues v=new android.content.ContentValues();v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,name);v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"application/json");v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,"Download/HamLog");v.put(android.provider.MediaStore.MediaColumns.IS_PENDING,1);uri=getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,v);if(uri==null)throw new Exception("Cannot create file");try(OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new Exception("Cannot open file");out.write(data.getBytes(StandardCharsets.UTF_8));}v.clear();v.put(android.provider.MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(uri,v,null,null);notifyStatus("Export saved in Downloads/HamLog.");}catch(Exception e){if(uri!=null)try{getContentResolver().delete(uri,null,null);}catch(Exception ignored){}notifyStatus("Local export failed: "+e.getMessage());}});}
+ @JavascriptInterface public void saveExport(String name,String data){runOnUiThread(()->{if(pending!=null)return;pending=data;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,name);i.putExtra(Intent.EXTRA_LOCAL_ONLY,true);try{startActivityForResult(i,42);}catch(Exception e){pending=null;notifyStatus("Unable to open local save picker.");}});}
  }
  @Override protected void onActivityResult(int r,int c,Intent i){super.onActivityResult(r,c,i);
+ if(r==45){
+ if(c!=RESULT_OK||i==null||i.getData()==null){notifyStatus("Transfer import canceled.");return;}
+ try(InputStream in=getContentResolver().openInputStream(i.getData());ByteArrayOutputStream out=new ByteArrayOutputStream()){
+ if(in==null)throw new Exception("Cannot open file");byte[] b=new byte[8192];int n,total=0;while((n=in.read(b))!=-1){total+=n;if(total>5*1024*1024)throw new Exception("File exceeds 5 MiB");out.write(b,0,n);}
+ web.evaluateJavascript("window.receiveLogTransfer("+JSONObject.quote(new String(out.toByteArray(),StandardCharsets.UTF_8))+")",null);
+ }catch(Exception e){notifyStatus("Transfer import failed: "+e.getMessage());}return;
+ }
  if(r==44){
    if(c!=RESULT_OK||i==null||i.getData()==null){notifyStatus("Offline draft import canceled.");return;}
    try(InputStream in=getContentResolver().openInputStream(i.getData());ByteArrayOutputStream out=new ByteArrayOutputStream()){
