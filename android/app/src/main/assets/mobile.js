@@ -14,7 +14,7 @@ function resetContact(){editingId=null;contactForm.elements.callsign.value="";co
 function editContact(row){editingId=row.id;setService(row.service);for(const key of ["callsign","channel","mode","operation","tone_type","tone","signal_report","notes"])contactForm.elements[key].value=row[key];contactForm.elements.frequency.value=row.frequency_mhz;toneState();byId("save-contact").textContent="Save changes";byId("cancel-edit").hidden=false;contactForm.elements.callsign.focus();}
 contactForm.addEventListener("submit",event=>{event.preventDefault();const fields=Object.fromEntries(new FormData(contactForm)),callsign=fields.callsign.trim().toUpperCase(),frequency=Number(fields.frequency);if(!callsign||!Number.isFinite(frequency)||frequency<=0){status("Enter a callsign and a positive frequency.",true);return;}const previous=store.contacts.find(row=>row.id===editingId),row={...fields,callsign,service,frequency_mhz:frequency,tone:fields.tone||"",id:previous?.id||recordId(),utc:previous?.utc||new Date().toISOString(),updated_utc:new Date().toISOString()};delete row.frequency;try{write({...store,contacts:previous?store.contacts.map(contact=>contact.id===row.id?row:contact):[row,...store.contacts]});resetContact();render();status(callsign+" saved locally.");}catch(error){status("Could not save contact: "+error.message,true);}});
 testForm.addEventListener("submit",event=>{event.preventDefault();const test=Object.fromEntries(new FormData(testForm));test.site=test.site.trim();if(!test.site){status("Enter a test location.",true);return;}try{write({...store,tests:[{...test,id:recordId(),utc:new Date().toISOString()},...store.tests]});testForm.elements.notes.value="";render();status("Repeater test saved locally.");}catch(error){status("Could not save test: "+error.message,true);}});
-byId("export").addEventListener("click",()=>{const filename="HamLog-Mobile-"+new Date().toISOString().slice(0,10)+".json",payload=JSON.stringify({type:dataType,version:1,...store},null,2);if(window.HamLogAndroid){window.HamLogAndroid.saveExport(filename,payload);return;}const url=URL.createObjectURL(new Blob([payload],{type:"application/json"})),link=document.createElement("a");link.href=url;link.download=filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status("Mobile export ready.");});
+byId("export").addEventListener("click",()=>{const filename="HamLog-Mobile-"+new Date().toISOString().slice(0,10)+".json",payload=JSON.stringify({type:dataType,version:1,...store},null,2);if(window.HamLogAndroid){if(window.HamLogAndroid.saveLocalLog)window.HamLogAndroid.saveLocalLog(filename,payload);else window.HamLogAndroid.saveExport(filename,payload);return;}const url=URL.createObjectURL(new Blob([payload],{type:"application/json"})),link=document.createElement("a");link.href=url;link.download=filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status("Mobile export ready.");});
 for(const button of document.querySelectorAll("[data-page]"))button.addEventListener("click",()=>{for(const tab of document.querySelectorAll("[data-page]")){tab.setAttribute("aria-pressed",tab===button);byId(tab.dataset.page).hidden=tab!==button;}document.scrollingElement.scrollTop=0;});
 for(const button of document.querySelectorAll("[data-service]"))button.addEventListener("click",()=>{if(editingId===null&&service!==button.dataset.service){contactForm.elements.frequency.value="";contactForm.elements.tone_type.value="";contactForm.elements.tone.value="";toneState();}setService(button.dataset.service);});
 byId("presets").addEventListener("change",event=>{const frequency=event.target.selectedOptions[0]?.dataset.frequency;if(frequency)contactForm.elements.frequency.value=frequency;});
@@ -23,3 +23,34 @@ try{const saved=localStorage.getItem(storageKey);if(saved){const restored=JSON.p
 setService(service);render();function clock(){const now=new Date().toISOString();byId("utc").textContent=now.slice(11,19)+" UTC";byId("utc").dateTime=now;}clock();setInterval(clock,1000);
 if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register("sw.js").catch(()=>{});
 byId("usb-scan").addEventListener("click",()=>{try{const devices=JSON.parse(window.HamLogAndroid.usbDevices());byId("usb-result").textContent=devices.length?devices.map(d=>"VID "+d.vendor.toString(16)+" / PID "+d.product.toString(16)).join("\n"):"No USB devices detected";}catch(e){byId("usb-result").textContent="Native USB bridge unavailable";}});
+/* Offline transfer: validate before merging; existing records win conflicts. */
+document.addEventListener("DOMContentLoaded",()=>{
+ const button=document.createElement("button");button.type="button";button.className="save";button.textContent="Import JSON / Load Transfer File";
+ const file=document.createElement("input");file.type="file";file.accept=".json,application/json";file.hidden=true;
+ const info=document.createElement("p");info.textContent="Export saves to Downloads/HamLog on Android 10+. Import a local HamLog Mobile JSON file; existing records are preserved.";
+ byId("export").textContent="Export JSON to device";byId("export").after(button,file,info);
+ button.onclick=()=>{if(window.HamLogAndroid?.chooseLogTransfer)window.HamLogAndroid.chooseLogTransfer();else file.click();};
+ file.onchange=async()=>{try{if(file.files[0])window.receiveLogTransfer(await file.files[0].text());}catch(e){status(e.message,true);}finally{file.value="";}};
+ const str=x=>typeof x==="string",obj=x=>x&&typeof x==="object"&&!Array.isArray(x),svc=x=>["GMRS","Amateur Radio"].includes(x),utc=x=>str(x)&&Number.isFinite(Date.parse(x)),num=x=>typeof x==="number"&&Number.isFinite(x);
+ const specs={
+ contacts:[r=>str(r.id)&&r.id&&svc(r.service)&&str(r.callsign)&&r.callsign&&utc(r.utc)&&num(r.frequency_mhz)&&r.frequency_mhz>0&&str(r.notes),r=>r.id],
+ tests:[r=>str(r.id)&&r.id&&utc(r.utc)&&str(r.repeater)&&str(r.site),r=>r.id],
+ directory:[r=>svc(r.service)&&str(r.callsign)&&r.callsign,r=>r.service+"|"+r.callsign.toUpperCase()],
+ zones:[r=>svc(r.service)&&str(r.zone)&&str(r.name)&&num(r.frequency)&&r.frequency>0,r=>JSON.stringify([r.service,r.zone.toLowerCase(),r.name.toLowerCase()])],
+ aprsPositions:[r=>str(r.callsign)&&num(r.lat)&&num(r.lon)&&Math.abs(r.lat)<=90&&Math.abs(r.lon)<=180,r=>JSON.stringify([r.callsign,r.lat,r.lon,r.receivedUtc,r.packet])],
+ antennaTests:[r=>svc(r.service)&&str(r.antenna)&&utc(r.utc),r=>JSON.stringify([r.service,r.antenna,r.utc,r.frequency,r.type])],
+ };
+ window.receiveLogTransfer=raw=>{try{
+ if(!storageReadable)throw Error("Local log unavailable");if(editingId!==null)throw Error("Finish the current contact edit first");
+ if(!str(raw)||raw.length>5*1024*1024)throw Error("File too large");
+ const data=JSON.parse(raw.replace(/^\uFEFF/,""));if(!obj(data)||data.type!==dataType||data.version!==1||!Array.isArray(data.contacts)||!Array.isArray(data.tests))throw Error("Not a supported HamLog Mobile transfer file");
+ const next={...store};let added=0,skipped=0;const counts=[];
+ for(const [key,[valid,identity]] of Object.entries(specs)){if(data[key]===undefined)continue;if(!Array.isArray(data[key])||!data[key].every(r=>obj(r)&&valid(r)))throw Error("Invalid "+key+" records");
+ const rows=[...(store[key]||[])],seen=new Set(rows.map(identity));let count=0;
+ for(const r of data[key]){const id=identity(r);if(seen.has(id)){skipped++;continue;}seen.add(id);rows.push(r);count++;added++;}
+ next[key]=rows;counts.push(key+": "+count);}
+ if(!added){status("No new records; "+skipped+" duplicates or existing records skipped.");return;}
+ if(!window.confirm("Import "+added+" new records?\n"+counts.join("\n")+"\n"+skipped+" existing records skipped. No existing records will be overwritten.")){status("Import canceled.");return;}
+ write(next);render();byId("friends-search").dispatchEvent(new Event("input"));byId("zone-filter").dispatchEvent(new Event("input"));byId("antenna-filter").dispatchEvent(new Event("input"));status("Imported "+added+" records; "+skipped+" existing records skipped.");
+ }catch(e){status("Import failed: "+e.message,true);}};
+});
