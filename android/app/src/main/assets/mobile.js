@@ -40,7 +40,7 @@ document.addEventListener("DOMContentLoaded",()=>{
  aprsPositions:[r=>str(r.callsign)&&num(r.lat)&&num(r.lon)&&Math.abs(r.lat)<=90&&Math.abs(r.lon)<=180,r=>JSON.stringify([r.callsign,r.lat,r.lon,r.receivedUtc,r.packet])],
  antennaTests:[r=>svc(r.service)&&str(r.antenna)&&utc(r.utc),r=>JSON.stringify([r.service,r.antenna,r.utc,r.frequency,r.type])],
  };
- window.receiveLogTransfer=raw=>{try{
+ window.receiveLogTransfer=raw=>{document.getElementById("transfer-preview")?.remove();try{
  if(!storageReadable)throw Error("Local log unavailable");if(editingId!==null)throw Error("Finish the current contact edit first");
  if(!str(raw)||raw.length>5*1024*1024)throw Error("File too large");
  const data=JSON.parse(raw.replace(/^\uFEFF/,""));if(!obj(data)||data.type!==dataType||data.version!==1||!Array.isArray(data.contacts)||!Array.isArray(data.tests))throw Error("Not a supported HamLog Mobile transfer file");
@@ -50,7 +50,9 @@ document.addEventListener("DOMContentLoaded",()=>{
  for(const r of data[key]){const id=identity(r);if(seen.has(id)){skipped++;continue;}seen.add(id);rows.push(r);count++;added++;}
  next[key]=rows;counts.push(key+": "+count);}
  if(!added){status("No new records; "+skipped+" duplicates or existing records skipped.");return;}
- if(!window.confirm("Import "+added+" new records?\n"+counts.join("\n")+"\n"+skipped+" existing records skipped. No existing records will be overwritten.")){status("Import canceled.");return;}
- write(next);render();byId("friends-search").dispatchEvent(new Event("input"));byId("zone-filter").dispatchEvent(new Event("input"));byId("antenna-filter").dispatchEvent(new Event("input"));status("Imported "+added+" records; "+skipped+" existing records skipped.");
+ const original=store;const preview=document.createElement("div");preview.id="transfer-preview";preview.textContent="Import "+added+" new records? "+counts.join("; ")+". "+skipped+" existing records skipped. No existing records will be overwritten.";
+ const accept=document.createElement("button"),cancel=document.createElement("button");accept.type=cancel.type="button";accept.textContent="Confirm import";cancel.textContent="Cancel";preview.append(accept,cancel);document.getElementById("transfer-preview")?.remove();info.after(preview);
+ cancel.onclick=()=>{preview.remove();status("Import canceled.");};
+ accept.onclick=()=>{try{if(store!==original||editingId!==null)throw Error("Log changed; select the transfer file again.");write(next);preview.remove();render();byId("friends-search").dispatchEvent(new Event("input"));byId("zone-filter").dispatchEvent(new Event("input"));byId("antenna-filter").dispatchEvent(new Event("input"));status("Imported "+added+" records; "+skipped+" existing records skipped.");}catch(e){preview.remove();status("Import failed: "+e.message,true);}};
  }catch(e){status("Import failed: "+e.message,true);}};
 });
