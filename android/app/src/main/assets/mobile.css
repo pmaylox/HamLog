@@ -149,3 +149,9 @@ footer{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space
 .draft-pending-jump{border-color:#b89b66;background:#2e3541;margin:.35rem 0}
 #draft-find{width:100%;min-height:2.75rem}
 #draft-find-status{margin:.25rem 0 .35rem}
+
+/* Friends directory: match logbook service colors and expose selection. */
+#friends-ham{border:2px solid #3894d2;background:linear-gradient(#1764a6,#05274c 65%);color:#fff}
+#friends-gmrs{border:2px solid #b64a44;background:linear-gradient(#af1022,#4f070b 65%);color:#fff}
+#friends-ham[aria-pressed=true],#friends-gmrs[aria-pressed=true]{border-color:#fff1bd;box-shadow:inset 0 0 .5rem #ffffff42}
+#friends-ham[aria-pressed=true]::before,#friends-gmrs[aria-pressed=true]::before{content:"✓ ";}
