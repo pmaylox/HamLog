@@ -13,10 +13,16 @@
     if(review.selection){
       const panel=add(list,"channel-result","","div");
       add(panel,"channel-result-title","Experimental saved A/B channel snapshot","strong");
-      for(const [side,slot] of [["A",review.selection.a],["B",review.selection.b]]){
-        const channel=review.channels.find(c=>c.slot===slot);
-        add(panel,"channel-result-value",side+": #"+slot+(channel?" "+channel.name:" (not in decoded list)"),"div");
+      for(const [side,value] of [["A",review.selection.a],["B",review.selection.b]]){
+        const slot=value&127,channel=review.channels.find(c=>c.slot===slot);
+        add(panel,"channel-result-value",side+": raw 0x"+value.toString(16).padStart(2,"0").toUpperCase()+(value===255?" — ambiguous/unverified": " — candidate #"+slot+(channel?" "+channel.name:"")),"div");
       }
+      const refs=review.channels.filter(c=>["GMRS13","OKCEST"].includes(c.name.toUpperCase()));
+      add(panel,"channel-result-value","Reference memories: "+refs.map(c=>"#"+c.slot+" "+c.name).join(" / "),"div");
+      const diag=add(panel,"","","details");
+      add(diag,"","","summary").textContent="Expand raw settings diagnostics";
+      for(const line of review.selection.dump)add(diag,"channel-result-value",line,"div");
+      add(diag,"channel-result-info","Compare repeated captures with known display selections. Raw values alone do not establish channel identity.","div");
       add(panel,"channel-result-info","CHIRP-derived settings candidates; compare with radio display. Not live telemetry or confirmed active channel.","div");
     }
     const needle=search.value.trim().toLowerCase(),group=category.value;
@@ -106,7 +112,11 @@
     try{
       const result=model.parseBackup(input);
       const raw=atob((typeof input==="string"?JSON.parse(input):input).rawBase64);
-      result.selection={a:raw.charCodeAt(0x0E76)&127,b:raw.charCodeAt(0x0E77)&127};
+      const dump=[];
+      for(let addr=0x0E20;addr<0x0F00;addr+=16){
+        dump.push(addr.toString(16).toUpperCase().padStart(4,"0")+": "+Array.from(raw.slice(addr,addr+16),v=>v.charCodeAt(0).toString(16).toUpperCase().padStart(2,"0")).join(" "));
+      }
+      result.selection={a:raw.charCodeAt(0x0E76),b:raw.charCodeAt(0x0E77),dump};
       review=result;
       el("channel-source").textContent=String(filename)+": "+result.bytes.toLocaleString()+" memory bytes validated. No data written.";
       el("channel-total").textContent=result.channels.length;
