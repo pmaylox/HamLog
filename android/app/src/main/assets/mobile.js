@@ -27,7 +27,7 @@ byId("usb-scan").addEventListener("click",()=>{try{const devices=JSON.parse(wind
 document.addEventListener("DOMContentLoaded",()=>{
  const button=document.createElement("button");button.type="button";button.className="save";button.textContent="Import JSON / Load Transfer File";
  const file=document.createElement("input");file.type="file";file.accept=".json,application/json";file.hidden=true;
- const info=document.createElement("p");info.textContent="Export saves to Downloads/HamLog on Android 10+. Import a local HamLog Mobile JSON file; existing records are preserved.";
+ const info=document.createElement("p");info.textContent="Export saves to Downloads/HamLog/Mobile Exports on Android 10+. Import a local HamLog Mobile JSON file; existing records are preserved.";
  byId("export").textContent="Export JSON to device";byId("export").after(button,file,info);
  button.onclick=()=>{if(window.HamLogAndroid?.chooseLogTransfer)window.HamLogAndroid.chooseLogTransfer();else file.click();};
  file.onchange=async()=>{try{if(file.files[0])window.receiveLogTransfer(await file.files[0].text());}catch(e){status(e.message,true);}finally{file.value="";}};
@@ -55,4 +55,10 @@ document.addEventListener("DOMContentLoaded",()=>{
  cancel.onclick=()=>{preview.remove();status("Import canceled.");};
  accept.onclick=()=>{try{if(store!==original||editingId!==null)throw Error("Log changed; select the transfer file again.");write(next);preview.remove();render();byId("friends-search").dispatchEvent(new Event("input"));byId("zone-filter").dispatchEvent(new Event("input"));byId("antenna-filter").dispatchEvent(new Event("input"));status("Imported "+added+" records; "+skipped+" existing records skipped.");}catch(e){preview.remove();status("Import failed: "+e.message,true);}};
  }catch(e){status("Import failed: "+e.message,true);}};
+});
+
+document.addEventListener("DOMContentLoaded",()=>{
+ const panel=document.createElement("div"),heading=document.createElement("h3"),refresh=document.createElement("button"),list=document.createElement("div");
+ heading.textContent="Mobile Exports";refresh.type="button";refresh.textContent="Refresh saved exports";panel.append(heading,refresh,list);byId("transfer").querySelector(".transfer").append(panel);
+ window.refreshMobileExports=()=>{list.replaceChildren();try{if(!window.HamLogAndroid?.listMobileExports){list.textContent="Use Import JSON to browse local files.";return;}const rows=JSON.parse(window.HamLogAndroid.listMobileExports());if(!rows.length){list.textContent="No saved Mobile Exports. Export JSON first, or use Import JSON for older files.";return;}for(const row of rows){const b=document.createElement("button");b.type="button";b.textContent="Retrieve "+row.name;b.onclick=()=>window.HamLogAndroid.retrieveMobileExport(row.id);list.append(b);}}catch(e){list.textContent="Unable to list exports. Use Import JSON.";}};refresh.onclick=window.refreshMobileExports;document.querySelector('[data-page="transfer"]').addEventListener("click",window.refreshMobileExports);window.refreshMobileExports();
 });
