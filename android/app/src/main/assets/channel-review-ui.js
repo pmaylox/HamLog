@@ -19,6 +19,34 @@
       }
       const refs=review.channels.filter(c=>["GMRS13","OKCEST"].includes(c.name.toUpperCase()));
       add(panel,"channel-result-value","Reference memories: "+refs.map(c=>"#"+c.slot+" "+c.name).join(" / "),"div");
+      const compare=add(panel,"","","div");
+      add(compare,"channel-result-title","Memory comparison (read only)","strong");
+      const key="hamlog.uv5g.compare.baseline.v1";
+      const baseline=add(compare,"","Save current capture as baseline","button");
+      baseline.type="button";
+      const clear=add(compare,"","Clear baseline","button");clear.type="button";
+      const output=add(compare,"channel-result-value","","div");
+      function compareNow(){
+        output.replaceChildren();
+        try{
+          const saved=localStorage.getItem(key);
+          if(!saved){add(output,"","No baseline saved. Save this capture before changing one radio channel.","div");return;}
+          const b=atob(saved),current=review.selection.raw;
+          if(b.length!==6144||current.length!==6144)throw Error("Invalid capture length");
+          const changes=[];
+          for(let i=0;i<6144;i++)if(b.charCodeAt(i)!==current.charCodeAt(i))changes.push([i,b.charCodeAt(i),current.charCodeAt(i)]);
+          const hex=(n,w)=>n.toString(16).toUpperCase().padStart(w,"0");
+          add(output,"","Changed bytes: "+changes.length+" / 6144","strong");
+          for(const [addr,oldValue,newValue] of changes.slice(0,256))add(output,"","0x"+hex(addr,4)+": "+hex(oldValue,2)+" → "+hex(newValue,2),"div");
+          if(changes.length>256)add(output,"","Showing first 256 changes only.","div");
+          if(!changes.length)add(output,"","No differences. Confirm a fresh Advanced Read was loaded.","div");
+        }catch(e){add(output,"","Comparison unavailable: "+e.message,"div");}
+      }
+      baseline.addEventListener("click",()=>{
+        try{if(localStorage.getItem(key)&&!root.confirm("Replace the saved baseline?"))return;localStorage.setItem(key,btoa(review.selection.raw));compareNow();status("Baseline saved locally. Change one radio channel, perform a fresh Advanced Read, then load it.");}catch(e){status("Baseline save failed: "+e.message,true);}
+      });
+      clear.addEventListener("click",()=>{try{localStorage.removeItem(key);compareNow();}catch(e){status(e.message,true);}});
+      compareNow();
       const diag=add(panel,"","","details");
       add(diag,"","","summary").textContent="Expand raw settings diagnostics";
       for(const line of review.selection.dump)add(diag,"channel-result-value",line,"div");
@@ -116,7 +144,7 @@
       for(let addr=0x0E20;addr<0x0F00;addr+=16){
         dump.push(addr.toString(16).toUpperCase().padStart(4,"0")+": "+Array.from(raw.slice(addr,addr+16),v=>v.charCodeAt(0).toString(16).toUpperCase().padStart(2,"0")).join(" "));
       }
-      result.selection={a:raw.charCodeAt(0x0E76),b:raw.charCodeAt(0x0E77),dump};
+      result.selection={a:raw.charCodeAt(0x0E76),b:raw.charCodeAt(0x0E77),dump,raw};
       review=result;
       el("channel-source").textContent=String(filename)+": "+result.bytes.toLocaleString()+" memory bytes validated. No data written.";
       el("channel-total").textContent=result.channels.length;
