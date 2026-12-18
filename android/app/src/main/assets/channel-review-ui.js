@@ -47,10 +47,15 @@
         const rx=Number(c.rxMHz),tx=Number(c.txMHz);
         const gmrs=group.startsWith("GMRS")&&((rx>=462.55&&rx<=462.725)||(rx>=467.55&&rx<=467.725));
         if(!gmrs&&group!=="Ham / Satellite RX"){status("This memory is not a verified logbook service channel.",true);return;}
-        setService(gmrs?"GMRS":"Amateur Radio");
         const label="#"+c.slot+" "+c.name;
+        const metadata="Stored UV-5G memory "+label+" | "+display.rxLabel+" | "+display.txLabel+" | "+display.offsetLabel+" | TX tone: "+c.txTone+" | RX tone: "+c.rxTone+" | Mode: "+c.mode+" | Active A/B unknown; not live telemetry.";
+        const manualNotes=f.notes.value.split("\n").filter(line=>!/^Stored UV-5G memory #\d+ .* \| Active A\/B unknown; not live telemetry\.$/.test(line)).join("\n");
+        const combined=[manualNotes,metadata].filter(Boolean).join("\n");
+        if(combined.length>2000){status("Notes too long to add channel details. Shorten notes and retry.",true);return;}
+        setService(gmrs?"GMRS":"Amateur Radio");
         const option=new Option(label,label);
-        document.getElementById("presets").add(option);
+        const presets=document.getElementById("presets");
+        if(!Array.from(presets.options).some(o=>o.value===label))presets.add(option);
         f.channel.value=label;
         f.frequency.value=c.rxMHz;
         f.operation.value=Number.isFinite(tx)&&tx>0&&Math.abs(tx-rx)>0.000001?"Repeater":"Simplex";
@@ -59,9 +64,6 @@
         f.tone_type.value=tone?tone[1]:"";
         f.tone.value=tone?tone[2].slice(0,12):"";
         toneState();
-        const metadata="Stored UV-5G memory "+label+" | "+display.rxLabel+" | "+display.txLabel+" | "+display.offsetLabel+" | TX tone: "+c.txTone+" | RX tone: "+c.rxTone+" | Mode: "+c.mode+" | Active A/B unknown; not live telemetry.";
-        const combined=[f.notes.value,metadata].filter(Boolean).join("\n");
-        if(combined.length>2000){status("Notes too long to append channel details. Shorten notes and retry.",true);return;}
         f.notes.value=combined;
         document.querySelector('nav button[data-page="operate"]').click();
         f.callsign.focus();
