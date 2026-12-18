@@ -55,6 +55,9 @@ public class MainActivity extends Activity {
  }).start();
  }
  private void identifyRadio(boolean readBlock, boolean fullRead, boolean advanced){
+ identifyRadio(readBlock,fullRead,advanced,false);
+ }
+ private void identifyRadio(boolean readBlock, boolean fullRead, boolean advanced, boolean auxiliary){
  if(identifying||monitoring){notifyStatus("Radio operation already running; wait for result.");return;}
  if(readBlock && connection==null){
  UsbManager m=(UsbManager)getSystemService(USB_SERVICE);
@@ -87,6 +90,24 @@ public class MainActivity extends Activity {
  sendByte(c,tx,(byte)6);if(readByte(c,rx,queue)!=6)throw new java.io.IOException("No final ACK");
  StringBuilder hex=new StringBuilder();for(byte b:data)hex.append(String.format(java.util.Locale.US,"%02X ",b&255));
  if(readBlock){
+ if(auxiliary){
+ // Prime the existing read session with the verified first block, then use
+ // CHIRP's legacy 64-byte auxiliary read layout. Abort on any mismatch.
+ java.io.ByteArrayOutputStream aux=new java.io.ByteArrayOutputStream();
+ int[] addresses={0,0x1EC0,0x1F00,0x1F40,0x1F80,0x1FC0};
+ for(int addr:addresses){
+ byte[] request={0x53,(byte)(addr>>8),(byte)addr,0x40};
+ if(c.bulkTransfer(tx,request,request.length,1000)!=request.length)throw new java.io.IOException("Aux read request failed at "+addr);
+ if(addr!=0&&readByte(c,rx,queue)!=6)throw new java.io.IOException("Missing auxiliary ACK at "+addr);
+ int cmd=readByte(c,rx,queue),hi=readByte(c,rx,queue),lo=readByte(c,rx,queue),len=readByte(c,rx,queue);
+ if(cmd!=0x58||((hi<<8)|lo)!=addr||len!=64)throw new java.io.IOException("Invalid auxiliary header at "+addr);
+ for(int i=0;i<64;i++){int v=readByte(c,rx,queue);if(addr!=0)aux.write(v);}
+ sendByte(c,tx,(byte)6);Thread.sleep(50);
+ }
+ final String payload=android.util.Base64.encodeToString(aux.toByteArray(),android.util.Base64.NO_WRAP);
+ runOnUiThread(()->web.evaluateJavascript("window.hamlogAuxCapture("+JSONObject.quote(payload)+")",null));
+ result="Auxiliary read PASS: 320 bytes. Power-cycle radio. No memory writes.";
+ }else{
  int total=advanced?6144:fullRead?2048:64;
  java.io.ByteArrayOutputStream memory=new java.io.ByteArrayOutputStream();
  for(int addr=0;addr<total;addr+=64){
@@ -121,7 +142,7 @@ public class MainActivity extends Activity {
  final String dump=block.toString();
  runOnUiThread(()->web.evaluateJavascript("document.getElementById('readBlockResult').textContent="+JSONObject.quote(dump),null));
  result="Read PASS: "+total+" bytes. Power-cycle radio. No memory writes.";
- }else result="UV-5G handshake accepted: "+hex+" Power-cycle radio before normal use. No memory writes.";
+ } }else result="UV-5G handshake accepted: "+hex+" Power-cycle radio before normal use. No memory writes.";
  }catch(Exception e){result="Identification failed: "+e.getMessage()+". Power-cycle radio before retry.";}
  final String msg=result;runOnUiThread(()->{identifying=false;closeCable();notifyStatus(msg);});
  }).start();
@@ -218,6 +239,7 @@ public class MainActivity extends Activity {
  @JavascriptInterface public void openNws(String page){runOnUiThread(()->{String url;switch(page){case "radar":url="https://radar.weather.gov/";break;case "alerts":url="https://www.weather.gov/";break;case "forecast":url="https://www.weather.gov/forecastmaps";break;default:return;}try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){notifyStatus("Unable to open NWS browser.");}});}
 
  @JavascriptInterface public void capturePosition(){runOnUiThread(()->{weatherPosition=false;MainActivity.this.capturePosition();});}
+ @JavascriptInterface public void readAuxiliary(){runOnUiThread(()->identifyRadio(true,false,false,true));}
  @JavascriptInterface public void readAdvanced(){runOnUiThread(()->identifyRadio(true,true,true));}
  @JavascriptInterface public void exportRadioBackup(){runOnUiThread(()->{if(channelBackup==null){notifyStatus("Read advanced memory first.");return;}saveExport("UV5G-main-memory-"+System.currentTimeMillis()+".json",channelBackup);});}
  @JavascriptInterface public void readChannelMemory(){runOnUiThread(()->identifyRadio(true,true,false));}
