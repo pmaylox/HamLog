@@ -19,8 +19,43 @@ public class MainActivity extends Activity {
  private UsbDevice activeDevice;
  private boolean identifying;
  private String channelBackup;
+
+ private volatile boolean monitorStop;
+ private boolean monitoring;
+ private String monitorReport;
+ private void startPassiveMonitor(){
+ if(identifying||monitoring){notifyStatus("Radio operation already running.");return;}
+ if(connection==null){notifyStatus("Connect PC-03 first.");return;}
+ if(serialInterface==null)configureSerial();
+ if(serialInterface==null)return;
+ android.hardware.usb.UsbEndpoint endpoint=null;
+ for(int i=0;i<serialInterface.getEndpointCount();i++){android.hardware.usb.UsbEndpoint e=serialInterface.getEndpoint(i);if(e.getType()==2&&e.getDirection()==128){endpoint=e;break;}}
+ if(endpoint==null){notifyStatus("Missing receive endpoint.");return;}
+ final android.hardware.usb.UsbEndpoint rx=endpoint;
+ final android.hardware.usb.UsbDeviceConnection c=connection;
+ monitorStop=false;monitoring=true;monitorReport=null;
+ notifyStatus("Passive monitor running for up to 60 seconds; no radio commands sent.");
+ new Thread(()->{
+ JSONArray frames=new JSONArray();int count=0;String outcome="Completed";long start=android.os.SystemClock.elapsedRealtime();
+ try{byte[] buf=new byte[rx.getMaxPacketSize()];
+ while(!monitorStop&&android.os.SystemClock.elapsedRealtime()-start<60000&&count<16384){
+ int n=c.bulkTransfer(rx,buf,buf.length,200);
+ if(n<=2){Thread.sleep(10);continue;}
+ StringBuilder hex=new StringBuilder();
+ for(int i=2;i<n;i++){hex.append(String.format(java.util.Locale.US,"%02X ",buf[i]&255));count++;}
+ JSONObject frame=new JSONObject();frame.put("elapsedMs",android.os.SystemClock.elapsedRealtime()-start);frame.put("utcMillis",System.currentTimeMillis());frame.put("hex",hex.toString().trim());frames.put(frame);
+ final int total=count;final String line=frame.toString();
+ runOnUiThread(()->web.evaluateJavascript("window.hamlogPassiveFrame("+JSONObject.quote(line)+","+total+")",null));
+ }
+ if(monitorStop)outcome="Stopped";else if(count>=16384)outcome="Capture limit reached";
+ }catch(Exception e){outcome="Read interrupted: "+e.getMessage();}
+ JSONObject report=new JSONObject();try{report.put("format","HamLog passive serial v1");report.put("baud",9600);report.put("payloadBytes",count);report.put("frames",frames);report.put("outcome",outcome);}catch(JSONException ignored){}
+ final String saved=report.toString();final String status=outcome+": "+count+" serial payload bytes. Silence does not prove telemetry is unsupported.";
+ runOnUiThread(()->{monitoring=false;monitorReport=saved;notifyStatus(status);web.evaluateJavascript("window.hamlogPassiveDone("+JSONObject.quote(status)+")",null);});
+ }).start();
+ }
  private void identifyRadio(boolean readBlock, boolean fullRead, boolean advanced){
- if(identifying){notifyStatus("Radio operation already running; wait for result.");return;}
+ if(identifying||monitoring){notifyStatus("Radio operation already running; wait for result.");return;}
  if(readBlock && connection==null){
  UsbManager m=(UsbManager)getSystemService(USB_SERVICE);
  for(UsbDevice d:m.getDeviceList().values()){
@@ -96,13 +131,13 @@ public class MainActivity extends Activity {
 
  private android.hardware.usb.UsbInterface serialInterface;
  private void releaseSerial(){if(connection!=null && serialInterface!=null)connection.releaseInterface(serialInterface);serialInterface=null;}
- private void configureSerial(){if(identifying)return;if(connection==null || activeDevice==null){notifyStatus("Connect PC-03 first.");return;}releaseSerial();for(int n=0;n<activeDevice.getInterfaceCount();n++){android.hardware.usb.UsbInterface f=activeDevice.getInterface(n);boolean in=false,out=false;for(int e=0;e<f.getEndpointCount();e++){android.hardware.usb.UsbEndpoint ep=f.getEndpoint(e);if(ep.getType()==android.hardware.usb.UsbConstants.USB_ENDPOINT_XFER_BULK){if(ep.getDirection()==128)in=true;else out=true;}}if(in&&out){serialInterface=f;break;}}if(serialInterface==null || !connection.claimInterface(serialInterface,true)){serialInterface=null;notifyStatus("FTDI interface claim failed.");return;}int index=serialInterface.getId()+1;int reset=connection.controlTransfer(0x40,0,0,index,null,0,1000);int baud=connection.controlTransfer(0x40,3,0x4138,index,null,0,1000);int data=connection.controlTransfer(0x40,4,8,index,null,0,1000);int flow=connection.controlTransfer(0x40,2,0,index,null,0,1000);if(reset<0||baud<0||data<0||flow<0){releaseSerial();notifyStatus("FTDI configuration failed: "+reset+"/"+baud+"/"+data+"/"+flow);return;}notifyStatus("FTDI interface configured: 9600 8N1, no flow control. No radio bytes sent.");}
+ private void configureSerial(){if(identifying||monitoring)return;if(connection==null || activeDevice==null){notifyStatus("Connect PC-03 first.");return;}releaseSerial();for(int n=0;n<activeDevice.getInterfaceCount();n++){android.hardware.usb.UsbInterface f=activeDevice.getInterface(n);boolean in=false,out=false;for(int e=0;e<f.getEndpointCount();e++){android.hardware.usb.UsbEndpoint ep=f.getEndpoint(e);if(ep.getType()==android.hardware.usb.UsbConstants.USB_ENDPOINT_XFER_BULK){if(ep.getDirection()==128)in=true;else out=true;}}if(in&&out){serialInterface=f;break;}}if(serialInterface==null || !connection.claimInterface(serialInterface,true)){serialInterface=null;notifyStatus("FTDI interface claim failed.");return;}int index=serialInterface.getId()+1;int reset=connection.controlTransfer(0x40,0,0,index,null,0,1000);int baud=connection.controlTransfer(0x40,3,0x4138,index,null,0,1000);int data=connection.controlTransfer(0x40,4,8,index,null,0,1000);int flow=connection.controlTransfer(0x40,2,0,index,null,0,1000);if(reset<0||baud<0||data<0||flow<0){releaseSerial();notifyStatus("FTDI configuration failed: "+reset+"/"+baud+"/"+data+"/"+flow);return;}notifyStatus("FTDI interface configured: 9600 8N1, no flow control. No radio bytes sent.");}
 
  private final String permissionAction = "com.rose.rock.hamlog.USB_PERMISSION";
  private final android.content.BroadcastReceiver receiver = new android.content.BroadcastReceiver(){ public void onReceive(android.content.Context c, Intent i){ if(permissionAction.equals(i.getAction())) { UsbDevice d=i.getParcelableExtra(UsbManager.EXTRA_DEVICE); if(d!=null && i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED,false)) openCable(d); else notifyStatus("USB permission denied."); } else if(UsbManager.ACTION_USB_DEVICE_DETACHED.equals(i.getAction())) closeCable(); }};
- private void closeCable(){releaseSerial();activeDevice=null;if(connection!=null){connection.close();connection=null;} notifyStatus("USB disconnected.");}
- private void openCable(UsbDevice d){releaseSerial();activeDevice=d;if(connection!=null)connection.close(); connection=((UsbManager)getSystemService(USB_SERVICE)).openDevice(d);notifyStatus(connection!=null?"USB access granted; device opened. No radio commands sent.":"USB open failed.");}
- @Override protected void onDestroy(){stopPosition();positionHandler.removeCallbacksAndMessages(null);releaseSerial();if(connection!=null)connection.close();unregisterReceiver(receiver);super.onDestroy();}
+ private void closeCable(){monitorStop=true;releaseSerial();activeDevice=null;if(connection!=null){connection.close();connection=null;} notifyStatus("USB disconnected.");}
+ private void openCable(UsbDevice d){if(monitoring||identifying)return;releaseSerial();activeDevice=d;if(connection!=null)connection.close(); connection=((UsbManager)getSystemService(USB_SERVICE)).openDevice(d);notifyStatus(connection!=null?"USB access granted; device opened. No radio commands sent.":"USB open failed.");}
+ @Override protected void onDestroy(){monitorStop=true;stopPosition();positionHandler.removeCallbacksAndMessages(null);releaseSerial();if(connection!=null)connection.close();unregisterReceiver(receiver);super.onDestroy();}
  @Override public void onCreate(Bundle b){super.onCreate(b); android.content.IntentFilter filter=new android.content.IntentFilter(permissionAction);filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(receiver,filter,android.content.Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,filter); web=new WebView(this); setContentView(web); web.getSettings().setJavaScriptEnabled(true); web.getSettings().setDomStorageEnabled(true); web.getSettings().setAllowFileAccess(true); web.getSettings().setAllowContentAccess(false); web.getSettings().setAllowFileAccessFromFileURLs(false); web.getSettings().setAllowUniversalAccessFromFileURLs(false); web.setWebViewClient(new WebViewClient(){ @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r){return !r.getUrl().toString().startsWith("file:///android_asset/");}}); web.addJavascriptInterface(new Bridge(),"HamLogAndroid"); web.loadUrl("file:///android_asset/index.html"); }
  private String decodeFrequency(byte[] b,int off){long value=0;for(int i=3;i>=0;i--){int v=b[off+i]&255;if((v>>4)>9||(v&15)>9)return i==3&&v==255?"Empty/disabled":"Invalid";value=value*100+(v>>4)*10+(v&15);}return String.format(java.util.Locale.US,"%.5f",value/100000.0);}
  private String decodeTone(byte[] b,int off){int v=(b[off]&255)|((b[off+1]&255)<<8);if(v==0||v==65535)return "None";if(v>=600)return String.format(java.util.Locale.US,"CTCSS %.1f",v/10.0);int[] codes={23,25,26,31,32,36,43,47,51,53,54,65,71,72,73,74,114,115,116,122,125,131,132,134,143,145,152,155,156,162,165,172,174,205,212,223,225,226,243,244,245,246,251,252,255,261,263,265,266,271,274,306,311,315,325,331,332,343,346,351,356,364,365,371,411,412,413,423,431,432,445,446,452,454,455,462,464,465,466,503,506,516,523,526,532,546,565,606,612,624,627,631,632,645,654,662,664,703,712,723,731,732,734,743,754};int i=v>=106?v-106:v-1;return i>=0&&i<codes.length?String.format(java.util.Locale.US,"DCS %03d %s",codes[i],v>=106?"R":"N"):"Unknown ("+v+")";}
@@ -140,8 +175,12 @@ public class MainActivity extends Activity {
  }catch(Exception e){stopPosition();notifyStatus("Location unavailable: "+e.getMessage());}
  }
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==71){if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)capturePosition();else notifyStatus("Location permission denied.");}}
- @Override protected void onStop(){stopPosition();super.onStop();}
+ @Override protected void onStop(){monitorStop=true;stopPosition();super.onStop();}
  public class Bridge {
+ @JavascriptInterface public void startPassive(){runOnUiThread(()->startPassiveMonitor());}
+ @JavascriptInterface public void stopPassive(){monitorStop=true;}
+ @JavascriptInterface public void exportPassive(){runOnUiThread(()->{if(monitoring||monitorReport==null){notifyStatus("Stop or complete a capture first.");return;}saveExport("UV5G-passive-"+System.currentTimeMillis()+".json",monitorReport);});}
+
  @JavascriptInterface public void fetchLocalForecast(double lat,double lon,String token){
  if(!Double.isFinite(lat)||!Double.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180||!token.matches("[0-9]{1,20}"))return;
  new Thread(()->{String result="";try{
@@ -185,7 +224,7 @@ public class MainActivity extends Activity {
  @JavascriptInterface public void readFirstBlock(){runOnUiThread(()->identifyRadio(true,false,false));}
  @JavascriptInterface public void identifyUV5G(){runOnUiThread(()->identifyRadio(false,false,false));}
  @JavascriptInterface public void configureSerialPort(){runOnUiThread(()->configureSerial());}
- @JavascriptInterface public void connectCable(){runOnUiThread(()->{if(identifying)return;UsbManager m=(UsbManager)getSystemService(USB_SERVICE);for(UsbDevice d:m.getDeviceList().values()){if(d.getVendorId()==0x0403 && d.getProductId()==0x6015){if(m.hasPermission(d))openCable(d);else {Intent i=new Intent(permissionAction).setPackage(getPackageName());m.requestPermission(d,android.app.PendingIntent.getBroadcast(MainActivity.this,0,i,android.app.PendingIntent.FLAG_IMMUTABLE));}return;}}notifyStatus("PC-03 cable not found.");});}
+ @JavascriptInterface public void connectCable(){runOnUiThread(()->{if(identifying||monitoring)return;UsbManager m=(UsbManager)getSystemService(USB_SERVICE);for(UsbDevice d:m.getDeviceList().values()){if(d.getVendorId()==0x0403 && d.getProductId()==0x6015){if(m.hasPermission(d))openCable(d);else {Intent i=new Intent(permissionAction).setPackage(getPackageName());m.requestPermission(d,android.app.PendingIntent.getBroadcast(MainActivity.this,0,i,android.app.PendingIntent.FLAG_IMMUTABLE));}return;}}notifyStatus("PC-03 cable not found.");});}
  @JavascriptInterface public void disconnectCable(){runOnUiThread(()->{if(!identifying)closeCable();});}
 
  @JavascriptInterface public String usbDevices(){JSONArray a=new JSONArray(); UsbManager m=(UsbManager)getSystemService(USB_SERVICE); for(UsbDevice d:m.getDeviceList().values()){JSONObject j=new JSONObject();try{j.put("vendor",d.getVendorId());j.put("product",d.getProductId());j.put("permission",m.hasPermission(d));a.put(j);}catch(JSONException ignored){}}return a.toString();}
