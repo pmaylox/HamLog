@@ -10,6 +10,15 @@
   function render(){
     list.replaceChildren();
     if(!review){el("channel-matching").textContent="—";add(list,"channel-empty","Open a verified UV-5G backup or complete Read Advanced.","p");return;}
+    if(review.selection){
+      const panel=add(list,"channel-result","","div");
+      add(panel,"channel-result-title","Experimental saved A/B channel snapshot","strong");
+      for(const [side,slot] of [["A",review.selection.a],["B",review.selection.b]]){
+        const channel=review.channels.find(c=>c.slot===slot);
+        add(panel,"channel-result-value",side+": #"+slot+(channel?" "+channel.name:" (not in decoded list)"),"div");
+      }
+      add(panel,"channel-result-info","CHIRP-derived settings candidates; compare with radio display. Not live telemetry or confirmed active channel.","div");
+    }
     const needle=search.value.trim().toLowerCase(),group=category.value;
     const rows=review.channels.filter(c=>{
       if(group!=="All"&&model.groupFor(c)!==group)return false;
@@ -96,6 +105,8 @@
   function loadBackupData(input,filename="UV-5G backup"){
     try{
       const result=model.parseBackup(input);
+      const raw=atob((typeof input==="string"?JSON.parse(input):input).rawBase64);
+      result.selection={a:raw.charCodeAt(0x0E76)&127,b:raw.charCodeAt(0x0E77)&127};
       review=result;
       el("channel-source").textContent=String(filename)+": "+result.bytes.toLocaleString()+" memory bytes validated. No data written.";
       el("channel-total").textContent=result.channels.length;
