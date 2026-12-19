@@ -218,6 +218,17 @@ public class MainActivity extends Activity {
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==71){if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)capturePosition();else notifyStatus("Location permission denied.");}}
  @Override protected void onStop(){cwStop=true;monitorStop=true;stopPosition();super.onStop();}
  public class Bridge {
+ @JavascriptInterface public void voiceToCw(){runOnUiThread(()->{
+ cwStop=true;
+ Intent intent=new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+ intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+ intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,"en-US");
+ intent.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT,"Speak your Morse message");
+ intent.putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
+ intent.putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS,1);
+ try{startActivityForResult(intent,93);}catch(Exception e){web.evaluateJavascript("window.hamlogCwVoice('', 'Speech recognition unavailable on this device.')",null);}
+ });}
+ 
  @JavascriptInterface public void startCwReceiver(int hz,int speed,int threshold){runOnUiThread(()->startCw(hz,speed,threshold));}
  @JavascriptInterface public void stopCwReceiver(){cwStop=true;}
 
@@ -310,6 +321,7 @@ public class MainActivity extends Activity {
  @JavascriptInterface public void saveExport(String name,String data){runOnUiThread(()->{if(pending!=null)return;pending=data;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,name);try{startActivityForResult(i,42);}catch(Exception e){pending=null;notifyStatus("Unable to open save picker.");}});}
  }
  @Override protected void onActivityResult(int r,int c,Intent i){super.onActivityResult(r,c,i);
+ if(r==93){String spoken="",message="Voice input canceled or no speech recognized.";if(c==RESULT_OK&&i!=null){java.util.ArrayList<String> results=i.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);if(results!=null&&!results.isEmpty()&&results.get(0)!=null){spoken=results.get(0);message="Review recognized text before playing Morse.";}}web.evaluateJavascript("window.hamlogCwVoice("+JSONObject.quote(spoken)+","+JSONObject.quote(message)+")",null);return;}
  if(r==45){
  if(c!=RESULT_OK||i==null||i.getData()==null){notifyStatus("Transfer import canceled.");return;}
  try(InputStream in=getContentResolver().openInputStream(i.getData());ByteArrayOutputStream out=new ByteArrayOutputStream()){
