@@ -13,6 +13,26 @@ import java.io.ByteArrayOutputStream;
 import org.json.*;
 public class MainActivity extends Activity {
  private WebView web; private String pending;
+ private volatile boolean cwStop=true;
+ private boolean cwRunning=false;
+ private int cwGeneration=0;
+ private void cwStatus(String message){web.evaluateJavascript("window.hamlogCwStatus&&window.hamlogCwStatus("+JSONObject.quote(message)+")",null);}
+ private void startCw(int hz,int speed,int threshold){
+ if(cwRunning){cwStatus("Previous receiver still stopping.");return;}
+ if(hz<300||hz>1000||speed<5||speed>40||threshold<5||threshold>90){cwStatus("Invalid receiver settings.");return;}
+ if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},92);cwStatus("Grant microphone permission, then press Start again.");return;}
+ cwStop=false;cwRunning=true;final int generation=++cwGeneration;cwStatus("Listening");
+ new Thread(()->{android.media.AudioRecord recorder=null;String outcome="Stopped";try{
+ final int rate=8000,n=80;int min=android.media.AudioRecord.getMinBufferSize(rate,android.media.AudioFormat.CHANNEL_IN_MONO,android.media.AudioFormat.ENCODING_PCM_16BIT);
+ if(min<=0)throw new Exception("Microphone format unavailable");
+ recorder=new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.MIC,rate,android.media.AudioFormat.CHANNEL_IN_MONO,android.media.AudioFormat.ENCODING_PCM_16BIT,Math.max(min,1600));
+ if(recorder.getState()!=android.media.AudioRecord.STATE_INITIALIZED)throw new Exception("Microphone initialization failed");
+ recorder.startRecording();short[] samples=new short[n];int filled=0;double coeff=2*Math.cos(2*Math.PI*hz/rate);int frames=0;StringBuilder batch=new StringBuilder();
+ while(!cwStop){int got=recorder.read(samples,filled,n-filled);if(got<=0)throw new Exception("Microphone read failed");filled+=got;if(filled<n)continue;filled=0;double q1=0,q2=0,energy=0;for(short sample:samples){double x=sample/32768.0;double q=x+coeff*q1-q2;q2=q1;q1=q;energy+=x*x;}double power=Math.max(0,q1*q1+q2*q2-coeff*q1*q2);double ratio=energy>0?Math.min(1,2*power/(n*energy)):0;double rms=Math.sqrt(energy/n);boolean tone=rms>0.0015&&ratio>=threshold/100.0;batch.append(tone?'1':'0');frames++;if(frames==10){final String bits=batch.toString();final int level=(int)Math.min(100,Math.round(rms*500));runOnUiThread(()->{if(!cwStop&&generation==cwGeneration)web.evaluateJavascript("window.hamlogCwFrames&&window.hamlogCwFrames("+JSONObject.quote(bits)+","+level+")",null);});batch.setLength(0);frames=0;}}
+ }catch(Exception e){outcome="Receiver error: "+e.getMessage();}finally{if(recorder!=null){try{recorder.stop();}catch(Exception ignored){}recorder.release();}final String result=outcome;runOnUiThread(()->{cwRunning=false;cwStop=true;cwStatus(result);});}
+ }).start();
+ }
+ 
  private final java.util.concurrent.atomic.AtomicReference<String> pendingRadioImport = new java.util.concurrent.atomic.AtomicReference<>();
  private final java.util.concurrent.atomic.AtomicReference<String> pendingDraftImport = new java.util.concurrent.atomic.AtomicReference<>();
  private android.hardware.usb.UsbDeviceConnection connection;
@@ -158,7 +178,7 @@ public class MainActivity extends Activity {
  private final android.content.BroadcastReceiver receiver = new android.content.BroadcastReceiver(){ public void onReceive(android.content.Context c, Intent i){ if(permissionAction.equals(i.getAction())) { UsbDevice d=i.getParcelableExtra(UsbManager.EXTRA_DEVICE); if(d!=null && i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED,false)) openCable(d); else notifyStatus("USB permission denied."); } else if(UsbManager.ACTION_USB_DEVICE_DETACHED.equals(i.getAction())) closeCable(); }};
  private void closeCable(){monitorStop=true;releaseSerial();activeDevice=null;if(connection!=null){connection.close();connection=null;} notifyStatus("USB disconnected.");}
  private void openCable(UsbDevice d){if(monitoring||identifying)return;releaseSerial();activeDevice=d;if(connection!=null)connection.close(); connection=((UsbManager)getSystemService(USB_SERVICE)).openDevice(d);notifyStatus(connection!=null?"USB access granted; device opened. No radio commands sent.":"USB open failed.");}
- @Override protected void onDestroy(){monitorStop=true;stopPosition();positionHandler.removeCallbacksAndMessages(null);releaseSerial();if(connection!=null)connection.close();unregisterReceiver(receiver);super.onDestroy();}
+ @Override protected void onDestroy(){cwStop=true;monitorStop=true;stopPosition();positionHandler.removeCallbacksAndMessages(null);releaseSerial();if(connection!=null)connection.close();unregisterReceiver(receiver);super.onDestroy();}
  @Override public void onCreate(Bundle b){super.onCreate(b); android.content.IntentFilter filter=new android.content.IntentFilter(permissionAction);filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(receiver,filter,android.content.Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,filter); web=new WebView(this); setContentView(web); web.getSettings().setJavaScriptEnabled(true); web.getSettings().setDomStorageEnabled(true); web.getSettings().setAllowFileAccess(true); web.getSettings().setAllowContentAccess(false); web.getSettings().setAllowFileAccessFromFileURLs(false); web.getSettings().setAllowUniversalAccessFromFileURLs(false); web.setWebViewClient(new WebViewClient(){ @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r){return !r.getUrl().toString().startsWith("file:///android_asset/");}}); web.addJavascriptInterface(new Bridge(),"HamLogAndroid"); web.loadUrl("file:///android_asset/index.html"); }
  private String decodeFrequency(byte[] b,int off){long value=0;for(int i=3;i>=0;i--){int v=b[off+i]&255;if((v>>4)>9||(v&15)>9)return i==3&&v==255?"Empty/disabled":"Invalid";value=value*100+(v>>4)*10+(v&15);}return String.format(java.util.Locale.US,"%.5f",value/100000.0);}
  private String decodeTone(byte[] b,int off){int v=(b[off]&255)|((b[off+1]&255)<<8);if(v==0||v==65535)return "None";if(v>=600)return String.format(java.util.Locale.US,"CTCSS %.1f",v/10.0);int[] codes={23,25,26,31,32,36,43,47,51,53,54,65,71,72,73,74,114,115,116,122,125,131,132,134,143,145,152,155,156,162,165,172,174,205,212,223,225,226,243,244,245,246,251,252,255,261,263,265,266,271,274,306,311,315,325,331,332,343,346,351,356,364,365,371,411,412,413,423,431,432,445,446,452,454,455,462,464,465,466,503,506,516,523,526,532,546,565,606,612,624,627,631,632,645,654,662,664,703,712,723,731,732,734,743,754};int i=v>=106?v-106:v-1;return i>=0&&i<codes.length?String.format(java.util.Locale.US,"DCS %03d %s",codes[i],v>=106?"R":"N"):"Unknown ("+v+")";}
@@ -196,8 +216,11 @@ public class MainActivity extends Activity {
  }catch(Exception e){stopPosition();notifyStatus("Location unavailable: "+e.getMessage());}
  }
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==71){if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)capturePosition();else notifyStatus("Location permission denied.");}}
- @Override protected void onStop(){monitorStop=true;stopPosition();super.onStop();}
+ @Override protected void onStop(){cwStop=true;monitorStop=true;stopPosition();super.onStop();}
  public class Bridge {
+ @JavascriptInterface public void startCwReceiver(int hz,int speed,int threshold){runOnUiThread(()->startCw(hz,speed,threshold));}
+ @JavascriptInterface public void stopCwReceiver(){cwStop=true;}
+
  @JavascriptInterface public void startPassive(){runOnUiThread(()->startPassiveMonitor());}
  @JavascriptInterface public void stopPassive(){monitorStop=true;}
  @JavascriptInterface public void exportPassive(){runOnUiThread(()->{if(monitoring||monitorReport==null){notifyStatus("Stop or complete a capture first.");return;}saveExport("UV5G-passive-"+System.currentTimeMillis()+".json",monitorReport);});}
