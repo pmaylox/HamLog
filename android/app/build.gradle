@@ -12,9 +12,9 @@ android {
     }
     buildTypes {
         debug {
-            applicationIdSuffix '.test'
-            versionNameSuffix '-test'
-            manifestPlaceholders = [appLabel: '8N HamLog Test']
+            applicationIdSuffix '.training'
+            versionNameSuffix '-training'
+            manifestPlaceholders = [appLabel: '8N HamLog Training']
         }
     }
 }
