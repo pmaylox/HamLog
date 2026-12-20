@@ -6,6 +6,9 @@ from pathlib import Path
 import sys
 import hashlib
 import webbrowser
+import os
+import shutil
+import subprocess
 
 DATA = Path.home() / ".8n-hamlog"
 DATA.mkdir(exist_ok=True)
@@ -42,6 +45,18 @@ style.theme_use("clam")
 style.configure(".", background="#252a32", foreground="#eeeeee", fieldbackground="#353c46")
 style.configure("Treeview", background="#353c46", foreground="#eeeeee", fieldbackground="#353c46")
 style.map("Treeview", background=[("selected", "#841617")])
+# Approved gold navigation/action controls; retain the existing layout and red GMRS service.
+GOLD, GOLD_ACTIVE, GOLD_TEXT = "#c5a253", "#efd18a", "#17130c"
+style.configure("TNotebook", background="#252a32", bordercolor="#353c46")
+style.configure("TNotebook.Tab", background=GOLD, foreground=GOLD_TEXT,
+                lightcolor="#e0c17a", darkcolor="#98732f", bordercolor="#98732f")
+style.map("TNotebook.Tab",
+          background=[("disabled", "#706956"), ("selected", GOLD_ACTIVE), ("active", "#e0c17a"), ("!disabled", GOLD)],
+          foreground=[("disabled", "#ddd4bd"), ("!disabled", GOLD_TEXT)])
+style.configure("TButton", background=GOLD, foreground=GOLD_TEXT, bordercolor="#98732f",
+                lightcolor="#e0c17a", darkcolor="#98732f")
+style.map("TButton", background=[("disabled", "#706956"), ("pressed", "#ad873c"), ("active", GOLD_ACTIVE), ("!disabled", GOLD)],
+          foreground=[("disabled", "#ddd4bd"), ("!disabled", GOLD_TEXT)])
 root.configure(background="#252a32")
 tabs = ttk.Notebook(root)
 tabs.pack(fill="both", expand=True)
@@ -52,6 +67,60 @@ tabs.add(training, text="Training")
 ttk.Label(training, text="8N HamLog Training", font=("Arial", 24, "bold")).pack(anchor="w")
 ttk.Label(training, text="CW / Morse · DMR · D-STAR · Radio Basics").pack(anchor="w", pady=(6, 12))
 ttk.Label(training, text="The practice page opens in your browser and works offline. The mouse key uses left click for a dit and right click for a dah. Training does not transmit, program radios, or access your logs.", wraplength=680, justify="left").pack(anchor="w", pady=(0, 12))
+def windows_browser_candidates():
+    # Explicit browser executables, not .html's potentially non-browser file association.
+    installations = (
+        ("msedge.exe", Path("Microsoft/Edge/Application/msedge.exe")),
+        ("chrome.exe", Path("Google/Chrome/Application/chrome.exe")),
+        ("firefox.exe", Path("Mozilla Firefox/firefox.exe")),
+    )
+    seen = set()
+    for executable, relative in installations:
+        candidates = []
+        try:
+            import winreg
+            for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+                for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+                    try:
+                        with winreg.OpenKey(hive, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths" + chr(92) + executable,
+                                            0, winreg.KEY_READ | view) as key:
+                            candidates.append(Path(str(winreg.QueryValueEx(key, "")[0]).strip('"')))
+                    except OSError:
+                        pass
+        except ImportError:
+            pass
+        for env in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+            prefix = os.environ.get(env)
+            if prefix:
+                candidates.append(Path(prefix) / relative)
+        found = shutil.which(executable)
+        if found:
+            candidates.append(Path(found))
+        for path in candidates:
+            identity = str(path).casefold()
+            if identity not in seen and path.is_file() and path.name.casefold() == executable:
+                seen.add(identity)
+                yield path
+def launch_training_browser(target):
+    url = target.resolve().as_uri()
+    if sys.platform != "win32":
+        return webbrowser.open(url)
+    for executable in windows_browser_candidates():
+        try:
+            subprocess.Popen([str(executable), url], shell=False)
+            return True
+        except OSError:
+            continue
+    selected = filedialog.askopenfilename(
+        title="Select Edge, Chrome, or Firefox to open Training",
+        filetypes=[("Browser executable", "msedge.exe chrome.exe firefox.exe"), ("Executables", "*.exe")])
+    if not selected:
+        return False
+    if Path(selected).name.casefold() not in ("msedge.exe", "chrome.exe", "firefox.exe"):
+        messagebox.showinfo("HamLog Training", "Please select Edge, Chrome or Firefox, not a text editor.")
+        return False
+    subprocess.Popen([selected, url], shell=False)
+    return True
 def open_training():
     try:
         payload = (BUNDLED / "desktop-training.html").read_bytes()
@@ -60,8 +129,8 @@ def open_training():
         target = folder / ("training-" + hashlib.sha256(payload).hexdigest()[:12] + ".html")
         if not target.exists():
             target.write_bytes(payload)
-        if not webbrowser.open(target.resolve().as_uri()):
-            messagebox.showinfo("HamLog Training", f"Open this offline file in your browser:\n{target}")
+        if not launch_training_browser(target):
+            messagebox.showinfo("HamLog Training", f"Open Edge or Chrome, then press Ctrl+O and select this offline file:\n{target}")
     except OSError as exc:
         messagebox.showerror("HamLog Training", str(exc))
 ttk.Button(training, text="Open offline Training", command=open_training).pack(anchor="w")
