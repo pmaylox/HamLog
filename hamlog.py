@@ -727,6 +727,7 @@ import urllib.parse
 import threading
 import queue
 import base64
+from concurrent.futures import ThreadPoolExecutor
 map_tab=ttk.Frame(tabs,padding=8)
 tabs.add(map_tab,text="Field Map")
 map_controls=ttk.Frame(map_tab)
@@ -758,7 +759,11 @@ map_radius=tk.StringVar(value="5")
 for label,var in (("Latitude",map_lat),("Longitude",map_lon)):
     ttk.Label(map_controls,text=label).pack(side="left")
     ttk.Entry(map_controls,textvariable=var,width=12).pack(side="left")
-ttk.Combobox(map_controls,textvariable=map_radius,values=("1","2","5","10","25","50","100","250","500"),width=7).pack(side="left")
+map_radius_combo=ttk.Combobox(map_controls,textvariable=map_radius,values=("0.25","0.5","1","2","5","10","25","50","100","250","500"),width=7,state="readonly")
+map_radius_combo.pack(side="left")
+# Prevent the combo box from accidentally jumping to another radius on mouse-wheel movement.
+for event in ("<MouseWheel>","<Button-4>","<Button-5>"):
+    map_radius_combo.bind(event,lambda _:"break")
 ttk.Label(map_controls,text="mi radius").pack(side="left")
 map_status=tk.StringVar(value="Choose My Location or enter coordinates. Online refresh shares the selected area with NOAA and Esri.")
 map_center_status=tk.StringVar(value="Last saved map center (not current GPS)." if saved_map_center else "No map center selected.")
@@ -784,7 +789,10 @@ map_queue=queue.Queue()
 map_generation=0
 map_extent=None
 map_busy=False
-map_pending_online=False
+map_pending_online=None
+map_active_request=None
+map_display_radius=None
+map_zoom_after=None
 def map_draw():
     map_canvas.delete("all")
     for key,enabled in (("base",True),("radar",map_radar.get()),("warnings",map_warn.get())):
@@ -805,8 +813,24 @@ def map_draw():
                 map_canvas.create_text(px,py+10,text=call,anchor="n",fill="white")
 for label,var in (("Radar",map_radar),("Warnings",map_warn),("Saved APRS",map_aprs)):
     ttk.Checkbutton(map_layers,text=label,variable=var,command=map_draw).pack(side="left")
+def map_extent_for(lat,lon,miles):
+    x=6378137*math.radians(lon)
+    y=6378137*math.log(math.tan(math.pi/4+math.radians(lat)/2))
+    d=miles*1609.344/math.cos(math.radians(lat))
+    return x,y,d
+def map_cancel_zoom():
+    global map_zoom_after
+    if map_zoom_after is not None:
+        root.after_cancel(map_zoom_after)
+        map_zoom_after=None
+def map_stop_playback():
+    global desktop_play
+    if desktop_play is not None:
+        root.after_cancel(desktop_play)
+        desktop_play=None
 def map_load(online):
-    global map_generation,map_extent,map_busy,map_pending_online
+    global map_generation,map_extent,map_busy,map_pending_online,map_display_radius
+    map_cancel_zoom()
     center=valid_map_center(map_lat.get(),map_lon.get())
     if center is None:
         map_status.set("Choose My Location or enter valid latitude and longitude before refreshing.")
@@ -814,65 +838,108 @@ def map_load(online):
     lat,lon=center
     try:
         miles=float(map_radius.get())
-        if not math.isfinite(miles) or not 1<=miles<=500:raise ValueError()
+        if not math.isfinite(miles) or not 0.25<=miles<=500:raise ValueError()
     except ValueError:
-        map_status.set("Enter a radius from 1 to 500 miles.")
+        map_status.set("Enter a radius from 0.25 to 500 miles.")
         return
+    map_stop_playback()
+    if map_simulation:map_sim_stop()
     save_map_center(lat,lon)
-    if online and map_busy:
-        map_pending_online=True
+    x,y,d=map_extent_for(lat,lon,miles)
+    request=(x,y,d,miles)
+    if not online:
+        map_pending_online=None
         map_generation+=1
-        map_status.set("Waiting for previous map request; the latest center will load next.")
+        map_extent=(x,y,d)
+        map_display_radius=miles
+        map_images.clear()
+        map_draw()
+        map_scale_update()
+        map_status.set("Offline saved APRS plot; no weather.")
         return
-    map_pending_online=False
+    if map_busy:
+        if map_active_request==(map_generation,request):
+            map_pending_online=None
+            return
+        map_pending_online=request
+        map_status.set("Updating map; the latest view will load when the current request finishes.")
+        return
+    map_start_request(request)
+
+MAP_LAYER_URLS=(
+    ("base","https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/export"),
+    ("radar","https://mapservices.weather.noaa.gov/eventdriven/rest/services/radar/radar_base_reflectivity/MapServer/export"),
+    ("warnings","https://mapservices.weather.noaa.gov/eventdriven/rest/services/WWA/watch_warn_adv/MapServer/export"))
+def map_fetch_layer(item,bbox):
+    key,url=item
+    try:
+        params=dict(bbox=bbox,bboxSR=3857,imageSR=3857,size="480,480",format="png32",transparent="true",f="image")
+        req=urllib.request.Request(url+"?"+urllib.parse.urlencode(params),headers={"User-Agent":"8N-HamLog/0.4"})
+        with urllib.request.urlopen(req,timeout=12) as response:
+            data=response.read(4000001)
+        if len(data)>4000000 or not data.startswith(b"\x89PNG\r\n\x1a\n"):return key,None
+        return key,data
+    except Exception:
+        return key,None
+def map_start_request(request):
+    global map_generation,map_busy,map_active_request,map_pending_online
+    map_pending_online=None
     map_generation+=1
     generation=map_generation
-    x=6378137*math.radians(lon)
-    y=6378137*math.log(math.tan(math.pi/4+math.radians(lat)/2))
-    d=miles*1609.344/math.cos(math.radians(lat))
-    map_extent=(x,y,d)
-    map_images.clear()
-    map_draw()
-    map_status.set("Offline saved APRS plot; no weather." if not online else "Requesting map layers...")
-    if not online:return
     map_busy=True
+    map_active_request=(generation,request)
+    x,y,d,miles=request
+    map_status.set("Loading new map; previous map remains visible." if "base" in map_images else "Loading map layers...")
     bbox=",".join(str(v) for v in (x-d,y-d,x+d,y+d))
     def worker():
-        for key,url in (
-            ("base","https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/export"),
-            ("radar","https://mapservices.weather.noaa.gov/eventdriven/rest/services/radar/radar_base_reflectivity/MapServer/export"),
-            ("warnings","https://mapservices.weather.noaa.gov/eventdriven/rest/services/WWA/watch_warn_adv/MapServer/export")):
-            try:
-                params=dict(bbox=bbox,bboxSR=3857,imageSR=3857,size="480,480",format="png32",transparent="true",f="image")
-                req=urllib.request.Request(url+"?"+urllib.parse.urlencode(params),headers={"User-Agent":"8N-HamLog/0.4"})
-                with urllib.request.urlopen(req,timeout=15) as response:
-                    data=response.read(4000001)
-                if len(data)>4000000 or not data.startswith(b"\x89PNG\r\n\x1a\n"):raise ValueError("Invalid image")
-                map_queue.put((generation,key,data))
-            except Exception:
-                map_queue.put((generation,key,None))
-        map_queue.put((generation,"done",None))
+        try:
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                results=dict(pool.map(lambda item:map_fetch_layer(item,bbox),MAP_LAYER_URLS))
+        except Exception:
+            results={}
+        map_queue.put((generation,request,results))
     threading.Thread(target=worker,daemon=True).start()
 def map_poll():
-    global map_busy,map_pending_online
+    global map_busy,map_pending_online,map_active_request,map_extent,map_display_radius
     while True:
-        try:g,key,data=map_queue.get_nowait()
+        try:g,request,results=map_queue.get_nowait()
         except queue.Empty:break
-        if key=="done":
-            map_busy=False
-            if map_pending_online:
-                map_pending_online=False
-                map_load(True)
-                continue
+        map_busy=False
+        map_active_request=None
+        pending=map_pending_online
+        map_pending_online=None
+        if pending is not None:
+            map_start_request(pending)
+            continue
         if g!=map_generation:continue
-        if key=="done":
-            map_status.set("Retrieved "+datetime.now(timezone.utc).isoformat()+"; available layers: "+(", ".join(map_images) or "none")+". Observation/expiry unknown. Verify official NWS alerts.")
-        elif data:
+        new_images={}
+        for key,data in results.items():
+            if not data:continue
             try:
-                map_images[key]=tk.PhotoImage(data=base64.b64encode(data).decode("ascii"))
-                if key=="radar":desktop_capture()
-                map_draw()
+                image=tk.PhotoImage(data=base64.b64encode(data).decode("ascii"))
+                if image.width()==480 and image.height()==480:new_images[key]=image
             except tk.TclError:pass
+        if "base" not in new_images:
+            if "base" in map_images:
+                map_status.set("Basemap unavailable. The previous map is still displayed. Try Refresh online.")
+            else:
+                x,y,d,miles=request
+                map_extent=(x,y,d)
+                map_display_radius=miles
+                map_images.clear()
+                map_draw()
+                map_status.set("Basemap unavailable. Showing offline saved markers only. Try Refresh online.")
+            map_scale_update()
+            continue
+        x,y,d,miles=request
+        map_extent=(x,y,d)
+        map_display_radius=miles
+        map_images.clear()
+        map_images.update(new_images)
+        if "radar" in map_images:desktop_capture()
+        map_draw()
+        map_scale_update()
+        map_status.set("Loaded "+datetime.now(timezone.utc).strftime("%H:%M:%S UTC")+"; layers: "+", ".join(map_images)+". Check official NWS alerts for current conditions.")
     root.after(200,map_poll)
 ttk.Button(map_controls,text="Refresh online",command=lambda:map_load(True)).pack(side="left")
 ttk.Button(map_layers,text="Offline plot",command=lambda:map_load(False)).pack(side="left")
@@ -972,6 +1039,9 @@ def desktop_show(i):
     desktop_play_status.set(f"Frame {desktop_index+1}/{len(desktop_frames)} retrieved {stamp}; other layers not historical.")
 def desktop_tick():
     global desktop_play
+    if map_busy or tabs.select()!=str(map_tab) or len(desktop_frames)<2 or desktop_frame_key!=map_extent:
+        desktop_play=None
+        return
     desktop_show(desktop_index+1)
     desktop_play=root.after(800,desktop_tick)
 def desktop_toggle():
@@ -1005,7 +1075,8 @@ ttk.Label(map_tab,textvariable=desktop_play_status,wraplength=700).pack()
 map_drag=None
 def map_drag_start(event):
     global map_drag
-    if map_extent is not None:
+    map_drag=None
+    if map_extent is not None and not map_busy and map_zoom_after is None and not map_simulation:
         map_drag=(event.x,event.y,map_extent)
 def map_drag_move(event):
     global map_drag
@@ -1022,18 +1093,52 @@ def map_drag_end(event):
     x,y,d=map_drag[2]
     px,py=map_canvas._drag_origin
     map_drag=None
-    x-=2*d*(event.x-px)/480
-    y+=2*d*(event.y-py)/480
+    dx,dy=event.x-px,event.y-py
+    if abs(dx)+abs(dy)<5:
+        if dx or dy:map_draw()
+        return
+    # Keep the last correctly georeferenced map visible while fetching a new center.
+    map_draw()
+    x-=2*d*dx/480
+    y+=2*d*dy/480
     map_lat.set(str(max(-75,min(75,math.degrees(2*math.atan(math.exp(y/6378137))-math.pi/2)))))
     map_lon.set(str((math.degrees(x/6378137)+180)%360-180))
     map_load(True)
+def map_apply_zoom():
+    global map_zoom_after
+    map_zoom_after=None
+    map_load(True)
+def map_schedule_zoom():
+    global map_zoom_after
+    map_cancel_zoom()
+    map_status.set("Zoom selected. Loading the new view shortly...")
+    map_zoom_after=root.after(350,map_apply_zoom)
 def map_zoom_step(factor):
     if valid_map_center(map_lat.get(),map_lon.get()) is None:
         map_status.set("Choose My Location or enter coordinates before zooming.")
         return
-    try:map_radius.set(str(round(max(1,min(500,float(map_radius.get())*factor)),2)))
+    try:
+        old=float(map_radius.get())
+        if not math.isfinite(old):return
+        new=round(max(.25,min(500,old*factor)),2)
+        if old==new:return
+        map_radius.set(f"{new:g}")
     except ValueError:return
+    map_schedule_zoom()
+def map_reset_zoom():
+    map_radius.set("5")
+    if valid_map_center(map_lat.get(),map_lon.get()) is None:
+        map_status.set("10-mile view reset. Choose a map location.")
+        return
     map_load(True)
+def map_mouse_wheel(event):
+    if event.state & 0x0004:  # Control modifier required; normal wheel cannot change map scale.
+        delta=getattr(event,"delta",0)
+        if delta:
+            map_zoom_step(.8 if delta>0 else 1.25)
+        elif getattr(event,"num",None) in (4,5):
+            map_zoom_step(.8 if event.num==4 else 1.25)
+    return "break"
 
 # Request Windows device location only when the operator clicks My Location.
 # The provider may return no fix; never invent a position.
@@ -1289,32 +1394,47 @@ def map_local_center():
 map_canvas.bind("<ButtonPress-1>",map_drag_begin)
 map_canvas.bind("<B1-Motion>",map_drag_move)
 map_canvas.bind("<ButtonRelease-1>",map_drag_end)
-map_canvas.bind("<MouseWheel>",lambda e:map_zoom_step(.8 if e.delta>0 else 1.25))
-map_canvas.bind("<Button-4>",lambda e:map_zoom_step(.8))
-map_canvas.bind("<Button-5>",lambda e:map_zoom_step(1.25))
+map_canvas.bind("<MouseWheel>",map_mouse_wheel)
+map_canvas.bind("<Button-4>",map_mouse_wheel)
+map_canvas.bind("<Button-5>",map_mouse_wheel)
+map_radius_combo.bind("<<ComboboxSelected>>",lambda e:map_schedule_zoom() if valid_map_center(map_lat.get(),map_lon.get()) else None)
+ttk.Button(map_controls,text="Reset 10 mi",command=map_reset_zoom).pack(side="left",padx=4)
 map_location_button=ttk.Button(map_layers,text="My Location / Choose",command=map_local_center)
 map_location_button.pack(side="left")
 ttk.Button(map_layers,text="+",command=lambda:map_zoom_step(.8)).pack(side="left")
 ttk.Button(map_layers,text="−",command=lambda:map_zoom_step(1.25)).pack(side="left")
 map_scale=tk.StringVar()
 def map_scale_update(*_):
-    try:map_scale.set(f"{float(map_radius.get()):g} mi radius · {2*float(map_radius.get()):g} mi across")
+    try:
+        radius=float(map_radius.get())
+        text=f"{2*radius:g} mi across"
+        if map_display_radius is not None and abs(map_display_radius-radius)>1e-8:
+            text+=f" (showing {2*map_display_radius:g} mi until loaded)"
+        map_scale.set(text+" · Ctrl+wheel or +/-")
     except ValueError:map_scale.set("Enter valid radius")
 map_radius.trace_add("write",map_scale_update)
 map_scale_update()
-ttk.Label(map_tab,textvariable=map_scale).pack()
+ttk.Label(map_controls,textvariable=map_scale).pack(side="left",padx=6)
 def show_saved_map_center(event=None):
-    if tabs.select()==str(map_tab) and map_extent is None and valid_map_center(map_lat.get(),map_lon.get()):
+    if tabs.select()!=str(map_tab):
+        map_stop_playback()
+        if map_simulation:map_sim_stop()
+        return
+    if map_extent is None and valid_map_center(map_lat.get(),map_lon.get()):
         map_load(False)
         map_status.set("Last or entered map center loaded offline. Use Refresh online for map layers.")
 tabs.bind("<<NotebookTabChanged>>",show_saved_map_center,add="+")
 # Synthetic radar demonstration, never operational weather.
 map_simulation=False
 map_sim_tick=0
+map_sim_after=None
+map_sim_layers=None
 def map_sim_draw():
-    global map_sim_tick
+    global map_sim_tick,map_sim_after
     map_canvas.delete("simulation")
-    if not map_simulation:return
+    if not map_simulation:
+        map_sim_after=None
+        return
     for i in range(7):
         x=(i*67+map_sim_tick*3)%600-60
         y=75+i*48+22*math.sin(map_sim_tick/15+i)
@@ -1323,18 +1443,34 @@ def map_sim_draw():
     map_canvas.create_rectangle(0,0,480,25,fill="#a00000",tags="simulation")
     map_canvas.create_text(240,12,text="SIMULATION — NOT LIVE WEATHER",fill="white",tags="simulation")
     map_sim_tick+=1
-    root.after(150,map_sim_draw)
+    map_sim_after=root.after(150,map_sim_draw)
+def map_sim_stop():
+    global map_simulation,map_sim_after,map_sim_layers
+    map_simulation=False
+    if map_sim_after is not None:
+        root.after_cancel(map_sim_after)
+        map_sim_after=None
+    map_canvas.delete("simulation")
+    map_sim_button.configure(text="Start radar simulation")
+    if map_sim_layers is not None:
+        map_radar.set(map_sim_layers[0])
+        map_warn.set(map_sim_layers[1])
+        map_sim_layers=None
+    map_draw()
 def map_sim_toggle():
-    global map_simulation
-    map_simulation=not map_simulation
+    global map_simulation,map_sim_layers
     if map_simulation:
-        map_radar.set(False);map_warn.set(False);map_draw()
-        map_sim_button.configure(text="Stop radar simulation")
-        map_sim_draw()
-    else:
-        map_canvas.delete("simulation")
-        map_sim_button.configure(text="Start radar simulation")
-        map_radar.set(True);map_warn.set(True);map_draw()
+        map_sim_stop()
+        return
+    if map_busy:
+        map_status.set("Wait for the real map request to finish before starting simulation.")
+        return
+    map_stop_playback()
+    map_sim_layers=(map_radar.get(),map_warn.get())
+    map_simulation=True
+    map_radar.set(False);map_warn.set(False);map_draw()
+    map_sim_button.configure(text="Stop radar simulation")
+    map_sim_draw()
 map_sim_button=ttk.Button(map_tab,text="Start radar simulation",command=map_sim_toggle)
 map_sim_button.pack()
 root.mainloop()
