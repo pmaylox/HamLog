@@ -61,7 +61,10 @@
 <button type="submit" id="cw-copy-check" disabled>Check answer</button></form>
 <p id="cw-copy-result" role="status">Tap New group to hear five characters.</p>
 <h3>Touch key</h3>
-<p>Send <strong id="cw-send-target">K</strong>. Hold for one beat for a dit or three beats for a dah. Use Space when the key has focus.</p>
+<p>Send <strong id="cw-send-target">E</strong></p>
+<p id="cw-send-guide" aria-live="polite"><strong><code id="cw-send-pattern" style="font-size:1.5em;letter-spacing:.12em">·</code></strong> <span id="cw-send-spoken">dit (short)</span></p>
+<div class="pair"><button type="button" id="cw-send-demo">Hear E</button><button type="button" id="cw-send-hint" aria-controls="cw-send-guide">Hide pattern</button></div>
+<p>Tap for a dit (1 beat). Hold for a dah (3 beats). Release for 1 beat between sounds. Space also works when the key is focused.</p>
 <button type="button" id="cw-touch-key" style="touch-action:none;user-select:none;min-height:84px;width:100%" aria-pressed="false">Practice Key · Press and hold</button>
 <div class="pair"><button type="button" id="cw-send-check">Check sending</button><button type="button" id="cw-send-reset">Retry letter</button></div>
 <button type="button" id="cw-send-next">Next letter</button>
@@ -128,7 +131,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   const symbols=".- -... -.-. -.. . ..-. --. .... .. .--- -.- .-.. -- -. --- .--. --.- .-. ... - ..- ...- .-- -..- -.-- --.. ----- .---- ..--- ...-- ....- ..... -.... --... ---.. ----.".split(" ");
   const code=letter=>symbols[alphabet.indexOf(letter)];
   const pools={starter:"KM",letters:alphabet.slice(0,26),mixed:alphabet};
-  const targets="KMETANSOUR";
+  const targets="ETANKMSOUR";
   const key=el("touch-key"), listen=el("copy-result"), send=el("send-result");
   let answer="", checked=false, correct=0, attempts=0, receiveAudio=null, keyAudio=null;
   let target=0, marks=[], start=null, owner=null, timeout=0;
@@ -150,8 +153,8 @@ document.addEventListener("DOMContentLoaded",()=>{
     if(!Audio)throw Error("Audio playback unavailable.");
     return new Audio();
   }
-  async function play(){
-    if(!answer)return;
+  async function play(sequence,feedback){
+    if(!sequence)return;
     isolate();
     let audio;
     try{
@@ -164,7 +167,7 @@ document.addEventListener("DOMContentLoaded",()=>{
       // Keep character rhythm intact, with extra space to copy.
       const gap=Math.max(3*dit,.35);
       let time=audio.currentTime+.06;
-      for(const ch of answer){
+      for(const ch of sequence){
         for(const mark of code(ch)){
           const length=(mark==="."?1:3)*dit;
           gain.gain.setValueAtTime(0,time);
@@ -177,7 +180,7 @@ document.addEventListener("DOMContentLoaded",()=>{
       }
       osc.onended=()=>{if(receiveAudio===audio)stopReceive();};
       osc.start();osc.stop(time+.01);
-    }catch(e){if(receiveAudio===audio)stopReceive();if(!audio||!receiveAudio)listen.textContent=e.message;}
+    }catch(e){if(receiveAudio===audio)stopReceive();if(!audio||!receiveAudio)feedback.textContent=e.message;}
   }
   function fresh(){
     const pool=pools[el("drill").value];
@@ -187,9 +190,9 @@ document.addEventListener("DOMContentLoaded",()=>{
     answer=next;checked=false;
     el("copy-answer").value="";el("replay").disabled=false;el("copy-check").disabled=false;
     listen.textContent="Listen, then type the five characters.";
-    void play();
+    void play(answer,listen);
   }
-  el("new").onclick=fresh;el("replay").onclick=play;
+  el("new").onclick=fresh;el("replay").onclick=()=>play(answer,listen);
   el("drill").onchange=()=>{
     stopReceive();answer="";checked=false;correct=attempts=0;
     el("copy-answer").value="";el("replay").disabled=true;el("copy-check").disabled=true;
@@ -249,7 +252,21 @@ document.addEventListener("DOMContentLoaded",()=>{
   };
   function reset(){stopKey();marks=[];send.textContent="Ready. Send one character, then check.";}
   el("send-reset").onclick=reset;
-  el("send-next").onclick=()=>{target=(target+1)%targets.length;el("send-target").textContent=targets[target];reset();};
+  function showTarget(){
+    const letter=targets[target], symbols=[...code(letter)];
+    el("send-target").textContent=letter;
+    el("send-pattern").textContent=symbols.map(m=>m==="."?"·":"−").join(" ");
+    el("send-spoken").textContent=symbols.map(m=>m==="."?"dit (short)":"dah (long)").join(" → ");
+    el("send-demo").textContent="Hear "+letter;
+  }
+  el("send-next").onclick=()=>{target=(target+1)%targets.length;showTarget();reset();};
+  el("send-demo").onclick=()=>play(targets[target],send);
+  el("send-hint").onclick=()=>{
+    const guide=el("send-guide");
+    guide.hidden=!guide.hidden;
+    el("send-hint").textContent=guide.hidden?"Show pattern":"Hide pattern";
+  };
+  showTarget();
   for(const id of ["play","rx-start","self-test"])el(id).addEventListener("click",stop);
   // The translator's Stop button can also silence practice; avoid recursion in isolate().
   el("stop").addEventListener("click",stop);
