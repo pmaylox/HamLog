@@ -6,6 +6,8 @@ from pathlib import Path
 import sys
 import hashlib
 import webbrowser
+import time
+import struct
 import json
 import os
 import shutil
@@ -794,6 +796,8 @@ map_active_request=None
 map_display_radius=None
 map_zoom_after=None
 map_wheel_remainder=0
+map_wheel_last_time=-1.0
+map_wheel_direction=0
 def map_draw():
     map_canvas.delete("all")
     for key,enabled in (("base",True),("radar",map_radar.get()),("warnings",map_warn.get())):
@@ -871,17 +875,36 @@ MAP_LAYER_URLS=(
     ("base","https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/export"),
     ("radar","https://mapservices.weather.noaa.gov/eventdriven/rest/services/radar/radar_base_reflectivity/MapServer/export"),
     ("warnings","https://mapservices.weather.noaa.gov/eventdriven/rest/services/WWA/watch_warn_adv/MapServer/export"))
+def fetch_map_png(url,bbox,fmt,transparent,timeout):
+    params=dict(bbox=bbox,bboxSR=3857,imageSR=3857,size="480,480",format=fmt,transparent=transparent,f="image")
+    req=urllib.request.Request(url+"?"+urllib.parse.urlencode(params),headers={"User-Agent":"8N-HamLog/0.4","Accept":"image/png"})
+    try:
+        with urllib.request.urlopen(req,timeout=timeout) as response:
+            data=response.read(4000001)
+        if len(data)>4000000 or len(data)<33 or not data.startswith(b"\x89PNG\r\n\x1a\n") or data[12:16]!=b"IHDR":
+            return None,"invalid PNG response"
+        if struct.unpack(">II",data[16:24])!=(480,480):
+            return None,"unexpected map image dimensions"
+        return data,""
+    except Exception as exc:
+        code=getattr(exc,"code",None)
+        return None,("HTTP "+str(code) if code else type(exc).__name__)
 def map_fetch_layer(item,bbox):
     key,url=item
-    try:
-        params=dict(bbox=bbox,bboxSR=3857,imageSR=3857,size="480,480",format="png32",transparent="true",f="image")
-        req=urllib.request.Request(url+"?"+urllib.parse.urlencode(params),headers={"User-Agent":"8N-HamLog/0.4"})
-        with urllib.request.urlopen(req,timeout=12) as response:
-            data=response.read(4000001)
-        if len(data)>4000000 or not data.startswith(b"\x89PNG\r\n\x1a\n"):return key,None
-        return key,data
-    except Exception:
-        return key,None
+    if key=="base":
+        # Opaque RGB street image first; alternate encoding/host and topographic fallback.
+        attempts=(
+            (url,"png24","Esri Street"),
+            ("https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/export","png8","Esri Street"),
+            ("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/export","png24","Esri Topographic fallback"))
+        failures=[]
+        for endpoint,fmt,source in attempts:
+            data,error=fetch_map_png(endpoint,bbox,fmt,"false",8)
+            if data:return key,(data,source,"")
+            failures.append(error)
+        return key,(None,"","; ".join(failures))
+    data,error=fetch_map_png(url,bbox,"png32","true",12)
+    return key,(data,key,error)
 def map_start_request(request):
     global map_generation,map_busy,map_active_request,map_pending_online
     map_pending_online=None
@@ -914,7 +937,13 @@ def map_poll():
             continue
         if g!=map_generation:continue
         new_images={}
-        for key,data in results.items():
+        base_source=""
+        base_error="no image response"
+        for key,result in results.items():
+            data,source,error=result
+            if key=="base":
+                base_source=source
+                base_error=error or "PNG decode failed"
             if not data:continue
             try:
                 image=tk.PhotoImage(data=base64.b64encode(data).decode("ascii"))
@@ -922,14 +951,23 @@ def map_poll():
             except tk.TclError:pass
         if "base" not in new_images:
             if "base" in map_images:
-                map_status.set("Basemap unavailable. The previous map is still displayed. Try Refresh online.")
+                # A failed zoom must not keep multiplying the scale of an unseen map.
+                x,y,d,miles=request
+                same_center=(map_extent is not None and abs(map_extent[0]-x)<1 and abs(map_extent[1]-y)<1)
+                try: unchanged=abs(float(map_radius.get())-miles)<1e-8
+                except ValueError: unchanged=False
+                if same_center and unchanged and map_zoom_after is None and map_display_radius is not None:
+                    map_radius.set(f"{map_display_radius:g}")
+                    map_status.set("Close-up map unavailable ("+base_error+"). Restored the last visible zoom; try again.")
+                else:
+                    map_status.set("Basemap unavailable ("+base_error+"). Previous map still displayed; try Refresh online.")
             else:
                 x,y,d,miles=request
                 map_extent=(x,y,d)
                 map_display_radius=miles
                 map_images.clear()
                 map_draw()
-                map_status.set("Basemap unavailable. Showing offline saved markers only. Try Refresh online.")
+                map_status.set("Basemap unavailable ("+base_error+"). Showing offline saved markers only; try Refresh online.")
             map_scale_update()
             continue
         x,y,d,miles=request
@@ -940,7 +978,7 @@ def map_poll():
         if "radar" in map_images:desktop_capture()
         map_draw()
         map_scale_update()
-        map_status.set("Loaded "+datetime.now(timezone.utc).strftime("%H:%M:%S UTC")+"; layers: "+", ".join(map_images)+". Check official NWS alerts for current conditions.")
+        map_status.set("Loaded "+datetime.now(timezone.utc).strftime("%H:%M:%S UTC")+"; "+base_source+"; layers: "+", ".join(map_images)+". Check official NWS alerts for current conditions.")
     root.after(200,map_poll)
 ttk.Button(map_controls,text="Refresh online",command=lambda:map_load(True)).pack(side="left")
 ttk.Button(map_layers,text="Offline plot",command=lambda:map_load(False)).pack(side="left")
@@ -1114,7 +1152,7 @@ def map_schedule_zoom():
     global map_zoom_after
     map_cancel_zoom()
     map_status.set("Zoom selected. Loading the new view shortly...")
-    map_zoom_after=root.after(350,map_apply_zoom)
+    map_zoom_after=root.after(500,map_apply_zoom)
 def map_zoom_step(factor):
     if valid_map_center(map_lat.get(),map_lon.get()) is None:
         map_status.set("Choose My Location or enter coordinates before zooming.")
@@ -1128,35 +1166,40 @@ def map_zoom_step(factor):
     except ValueError:return
     map_schedule_zoom()
 def map_reset_zoom():
-    global map_wheel_remainder
+    global map_wheel_remainder,map_wheel_last_time,map_wheel_direction
     map_wheel_remainder=0
+    map_wheel_last_time=-1.0
+    map_wheel_direction=0
     map_radius.set("5")
     if valid_map_center(map_lat.get(),map_lon.get()) is None:
         map_status.set("10-mile view reset. Choose a map location.")
         return
     map_load(True)
 def map_mouse_wheel(event):
-    # Wheel zoom is scoped to the map, not the radius dropdown.
-    # Windows precision wheels can emit tiny deltas; accumulate a full notch.
-    global map_wheel_remainder
+    # A precision wheel can emit many tiny deltas or a single large burst.
+    # Use one gentle zoom step per notch, throttled to avoid jumping.
+    global map_wheel_remainder,map_wheel_last_time,map_wheel_direction
     number=getattr(event,"num",None)
     delta=getattr(event,"delta",0)
     if number in (4,5):
+        direction=1 if number==4 else -1
         map_wheel_remainder=0
-        map_zoom_step(.8 if number==4 else 1.25)
+    elif delta:
+        if sys.platform=="win32":
+            if map_wheel_remainder*delta<0:map_wheel_remainder=0
+            map_wheel_remainder+=delta
+            steps=int(map_wheel_remainder/120)
+            if not steps:return "break"
+            map_wheel_remainder-=steps*120
+            direction=1 if steps>0 else -1
+        else:direction=1 if delta>0 else -1
+    else:return "break"
+    now=time.monotonic()
+    if direction==map_wheel_direction and now-map_wheel_last_time<.09:
         return "break"
-    if not delta:
-        return "break"
-    if sys.platform!="win32":
-        map_zoom_step(.8 if delta>0 else 1.25)
-        return "break"
-    if map_wheel_remainder*delta<0:map_wheel_remainder=0
-    map_wheel_remainder+=delta
-    steps=int(map_wheel_remainder/120)
-    if steps:
-        map_wheel_remainder-=steps*120
-        steps=max(-3,min(3,steps))
-        map_zoom_step(.8**steps)
+    map_wheel_last_time=now
+    map_wheel_direction=direction
+    map_zoom_step(.90 if direction>0 else 1/.90)
     return "break"
 
 # Request Windows device location only when the operator clicks My Location.
