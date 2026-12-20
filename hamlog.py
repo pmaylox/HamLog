@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import hashlib
 import webbrowser
+import json
 import os
 import shutil
 import subprocess
@@ -730,18 +731,49 @@ map_tab=ttk.Frame(tabs,padding=8)
 tabs.add(map_tab,text="Field Map")
 map_controls=ttk.Frame(map_tab)
 map_controls.pack(fill="x")
-map_lat=tk.StringVar()
-map_lon=tk.StringVar()
-map_radius=tk.StringVar(value="10")
+MAP_CENTER_FILE = DATA / "map-center.json"
+def valid_map_center(latitude, longitude):
+    try:
+        lat, lon = float(latitude), float(longitude)
+        if math.isfinite(lat) and math.isfinite(lon) and -75 <= lat <= 75 and -180 <= lon <= 180:
+            return lat, lon
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return None
+def read_map_center():
+    try:
+        data = json.loads(MAP_CENTER_FILE.read_text(encoding="utf-8"))
+        return valid_map_center(data.get("lat"), data.get("lon"))
+    except (OSError, ValueError, AttributeError):
+        return None
+def save_map_center(lat, lon):
+    try:
+        MAP_CENTER_FILE.write_text(json.dumps({"lat":lat, "lon":lon}), encoding="utf-8")
+    except OSError:
+        pass
+saved_map_center = read_map_center()
+map_lat=tk.StringVar(value=str(saved_map_center[0]) if saved_map_center else "")
+map_lon=tk.StringVar(value=str(saved_map_center[1]) if saved_map_center else "")
+map_radius=tk.StringVar(value="5")
 for label,var in (("Latitude",map_lat),("Longitude",map_lon)):
     ttk.Label(map_controls,text=label).pack(side="left")
     ttk.Entry(map_controls,textvariable=var,width=12).pack(side="left")
-ttk.Combobox(map_controls,textvariable=map_radius,values=("5","10","25","50","100","250"),width=7).pack(side="left")
+ttk.Combobox(map_controls,textvariable=map_radius,values=("1","2","5","10","25","50","100","250","500"),width=7).pack(side="left")
 ttk.Label(map_controls,text="mi radius").pack(side="left")
-map_status=tk.StringVar(value="Enter coordinates. Online refresh shares the selected area with NOAA and Esri.")
+map_status=tk.StringVar(value="Choose My Location or enter coordinates. Online refresh shares the selected area with NOAA and Esri.")
+map_center_status=tk.StringVar(value="Last saved map center (not current GPS)." if saved_map_center else "No map center selected.")
+def map_center_edited(*_):
+    map_center_status.set("Entered coordinates.")
+map_lat.trace_add("write",map_center_edited)
+map_lon.trace_add("write",map_center_edited)
+def set_map_center(center, source):
+    map_lat.set(str(center[0]))
+    map_lon.set(str(center[1]))
+    map_center_status.set(source)
 map_canvas=tk.Canvas(map_tab,width=480,height=480,bg="#777777")
 map_canvas.pack()
 ttk.Label(map_tab,textvariable=map_status,wraplength=700).pack()
+ttk.Label(map_tab,textvariable=map_center_status,wraplength=700).pack()
 map_aprs=tk.BooleanVar(value=True)
 map_radar=tk.BooleanVar(value=True)
 map_warn=tk.BooleanVar(value=True)
@@ -752,6 +784,7 @@ map_queue=queue.Queue()
 map_generation=0
 map_extent=None
 map_busy=False
+map_pending_online=False
 def map_draw():
     map_canvas.delete("all")
     for key,enabled in (("base",True),("radar",map_radar.get()),("warnings",map_warn.get())):
@@ -773,15 +806,25 @@ def map_draw():
 for label,var in (("Radar",map_radar),("Warnings",map_warn),("Saved APRS",map_aprs)):
     ttk.Checkbutton(map_layers,text=label,variable=var,command=map_draw).pack(side="left")
 def map_load(online):
-    global map_generation,map_extent,map_busy
-    try:
-        lat,lon=float(map_lat.get()),float(map_lon.get())
-        miles=float(map_radius.get())
-        if not (-75<=lat<=75 and -180<=lon<=180 and 1<=miles<=500):raise ValueError()
-    except ValueError:
-        map_status.set("Enter valid coordinates (latitude within 75 degrees) and radius.")
+    global map_generation,map_extent,map_busy,map_pending_online
+    center=valid_map_center(map_lat.get(),map_lon.get())
+    if center is None:
+        map_status.set("Choose My Location or enter valid latitude and longitude before refreshing.")
         return
-    if online and map_busy:return
+    lat,lon=center
+    try:
+        miles=float(map_radius.get())
+        if not math.isfinite(miles) or not 1<=miles<=500:raise ValueError()
+    except ValueError:
+        map_status.set("Enter a radius from 1 to 500 miles.")
+        return
+    save_map_center(lat,lon)
+    if online and map_busy:
+        map_pending_online=True
+        map_generation+=1
+        map_status.set("Waiting for previous map request; the latest center will load next.")
+        return
+    map_pending_online=False
     map_generation+=1
     generation=map_generation
     x=6378137*math.radians(lon)
@@ -811,11 +854,16 @@ def map_load(online):
         map_queue.put((generation,"done",None))
     threading.Thread(target=worker,daemon=True).start()
 def map_poll():
-    global map_busy
+    global map_busy,map_pending_online
     while True:
         try:g,key,data=map_queue.get_nowait()
         except queue.Empty:break
-        if key=="done":map_busy=False
+        if key=="done":
+            map_busy=False
+            if map_pending_online:
+                map_pending_online=False
+                map_load(True)
+                continue
         if g!=map_generation:continue
         if key=="done":
             map_status.set("Retrieved "+datetime.now(timezone.utc).isoformat()+"; available layers: "+(", ".join(map_images) or "none")+". Observation/expiry unknown. Verify official NWS alerts.")
@@ -980,25 +1028,102 @@ def map_drag_end(event):
     map_lon.set(str((math.degrees(x/6378137)+180)%360-180))
     map_load(True)
 def map_zoom_step(factor):
+    if valid_map_center(map_lat.get(),map_lon.get()) is None:
+        map_status.set("Choose My Location or enter coordinates before zooming.")
+        return
     try:map_radius.set(str(round(max(1,min(500,float(map_radius.get())*factor)),2)))
     except ValueError:return
     map_load(True)
-def map_local_center():
-    map_radius.set("10")
+
+# Request Windows device location only when the operator clicks My Location.
+# The provider may return no fix; never invent a position.
+WINDOWS_LOCATION_SCRIPT = """
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Device
+$watcher = New-Object System.Device.Location.GeoCoordinateWatcher
+try {
+  [void]$watcher.TryStart($false, [TimeSpan]::FromSeconds(8))
+  $p = $watcher.Position.Location
+  if ($null -ne $p -and -not $p.IsUnknown) {
+    [pscustomobject]@{lat=[double]$p.Latitude; lon=[double]$p.Longitude} | ConvertTo-Json -Compress
+  }
+} finally {
+  $watcher.Stop()
+  $watcher.Dispose()
+}
+"""
+def windows_map_location():
+    if sys.platform != "win32":
+        return None
+    executable=Path(os.environ.get("SystemRoot",r"C:\Windows"))/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
+    if not executable.is_file():
+        found=shutil.which("powershell.exe")
+        if not found:return None
+        executable=Path(found)
     try:
-        lat,lon=[float(e.get()) for e in weather_coords]
-        if not (-75<=lat<=75 and -180<=lon<=180):raise ValueError()
-        map_lat.set(str(lat));map_lon.set(str(lon))
-    except ValueError:
-        map_status.set("Enter local coordinates in Weather or Field Map.")
-    map_load(True)
+        result=subprocess.run([str(executable),"-NoProfile","-NonInteractive","-Command",WINDOWS_LOCATION_SCRIPT],
+            capture_output=True,text=True,timeout=15,check=False,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        if result.returncode!=0:return None
+        obj=json.loads(result.stdout)
+        return valid_map_center(obj.get("lat"),obj.get("lon"))
+    except (OSError,subprocess.TimeoutExpired,ValueError,AttributeError):
+        return None
+map_location_queue=queue.Queue()
+map_location_busy=False
+def map_location_worker():
+    # Worker never accesses any Tk controls.
+    try: result=windows_map_location()
+    except Exception: result=None
+    map_location_queue.put(result)
+def map_location_fallback():
+    center=valid_map_center(map_lat.get(),map_lon.get())
+    if center is None:
+        center=valid_map_center(*[e.get() for e in weather_coords])
+    if center is not None:
+        set_map_center(center,"Windows location unavailable; using entered/saved coordinates.")
+        map_load(False)
+        map_status.set("Saved or entered center shown offline. Verify it, then click Refresh online.")
+    else:
+        map_status.set("Windows location unavailable. Enter latitude and longitude, then refresh online.")
+        map_center_status.set("No current location fix. Check Windows Settings > Privacy & security > Location, or enter coordinates manually.")
+def map_local_center():
+    global map_location_busy
+    if map_location_busy:return
+    map_radius.set("5")
+    if sys.platform!="win32":
+        map_location_fallback()
+        return
+    map_location_busy=True
+    map_status.set("Finding this PC's location (up to 15 seconds)...")
+    map_location_button.configure(state="disabled")
+    initial_fields=(map_lat.get(),map_lon.get())
+    threading.Thread(target=map_location_worker,daemon=True).start()
+    def poll():
+        global map_location_busy
+        try:center=map_location_queue.get_nowait()
+        except queue.Empty:
+            root.after(150,poll)
+            return
+        map_location_busy=False
+        map_location_button.configure(state="normal")
+        if initial_fields!=(map_lat.get(),map_lon.get()):
+            map_status.set("Coordinates edited while locating; use Refresh online.")
+            return
+        if center is None:
+            map_location_fallback()
+            return
+        set_map_center(center,"Windows device location (estimated by the PC).")
+        if tabs.select()==str(map_tab):map_load(True)
+        else:save_map_center(*center)
+    root.after(150,poll)
 map_canvas.bind("<ButtonPress-1>",map_drag_begin)
 map_canvas.bind("<B1-Motion>",map_drag_move)
 map_canvas.bind("<ButtonRelease-1>",map_drag_end)
 map_canvas.bind("<MouseWheel>",lambda e:map_zoom_step(.8 if e.delta>0 else 1.25))
 map_canvas.bind("<Button-4>",lambda e:map_zoom_step(.8))
 map_canvas.bind("<Button-5>",lambda e:map_zoom_step(1.25))
-ttk.Button(map_layers,text="My Location / 10 mi",command=map_local_center).pack(side="left")
+map_location_button=ttk.Button(map_layers,text="My Location / 10 mi across",command=map_local_center)
+map_location_button.pack(side="left")
 ttk.Button(map_layers,text="+",command=lambda:map_zoom_step(.8)).pack(side="left")
 ttk.Button(map_layers,text="−",command=lambda:map_zoom_step(1.25)).pack(side="left")
 map_scale=tk.StringVar()
@@ -1008,6 +1133,11 @@ def map_scale_update(*_):
 map_radius.trace_add("write",map_scale_update)
 map_scale_update()
 ttk.Label(map_tab,textvariable=map_scale).pack()
+def show_saved_map_center(event=None):
+    if tabs.select()==str(map_tab) and map_extent is None and valid_map_center(map_lat.get(),map_lon.get()):
+        map_load(False)
+        map_status.set("Last or entered map center loaded offline. Use Refresh online for map layers.")
+tabs.bind("<<NotebookTabChanged>>",show_saved_map_center,add="+")
 # Synthetic radar demonstration, never operational weather.
 map_simulation=False
 map_sim_tick=0
