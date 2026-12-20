@@ -1170,7 +1170,7 @@ def map_local_center():
     ttk.Label(panel,textvariable=status,wraplength=580).pack(anchor="w",pady=(6,4))
     results_frame=ttk.Frame(panel);results_frame.pack(fill="both",expand=True)
     results_box=tk.Listbox(results_frame,width=72,height=7,bg="#353c46",fg="#eeeeee",
-        selectbackground=GOLD,selectforeground=GOLD_TEXT,exportselection=False)
+        selectbackground=GOLD,selectforeground=GOLD_TEXT,exportselection=False,selectmode=tk.BROWSE)
     scrollbar=ttk.Scrollbar(results_frame,orient="vertical",command=results_box.yview)
     results_box.configure(yscrollcommand=scrollbar.set)
     results_box.pack(side="left",fill="both",expand=True);scrollbar.pack(side="right",fill="y")
@@ -1188,16 +1188,30 @@ def map_local_center():
         map_radius.set("5")
         set_map_center(center,source)
         map_load(True)
-    def use_result(event=None):
+    def result_index():
         selected=results_box.curselection()
-        if not selected or selected[0]>=len(found):
-            status.set("Select one of the search results first.")
+        if len(found)==1:
+            return 0
+        if selected and 0<=selected[0]<len(found):
+            return selected[0]
+        return None
+    def use_result(event=None):
+        index=result_index()
+        if index is None:
+            status.set("Click the correct row first.")
             return
-        name,lat,lon=found[selected[0]]
+        name,lat,lon=found[index]
         select_center((lat,lon),"Selected place: "+name+" (town/postal center).")
     use=ttk.Button(panel,text="Use selected location",command=use_result,state="disabled")
     use.pack(anchor="w",pady=5)
+    def result_selection_changed(event=None):
+        index=result_index()
+        use.configure(state="normal" if index is not None else "disabled")
+        if index is not None:
+            status.set("Selected: "+found[index][0]+". Click Use selected location.")
+    results_box.bind("<<ListboxSelect>>",result_selection_changed)
     results_box.bind("<Double-Button-1>",use_result)
+    results_box.bind("<Return>",use_result)
     ttk.Separator(panel).pack(fill="x",pady=8)
     ttk.Label(panel,text="Or enter coordinates directly:").pack(anchor="w")
     coordrow=ttk.Frame(panel);coordrow.pack(fill="x")
@@ -1238,10 +1252,17 @@ def map_local_center():
         found.extend(rows)
         for name,lat,lon in found:
             results_box.insert("end",f"{name}   ({lat:.4f}, {lon:.4f})")
-        if found:
-            use.configure(state="normal")
-            status.set(f"{len(found)} result(s). Select the correct location, then choose Use selected location.")
+        if len(found)==1:
+            results_box.selection_set(0)
+            results_box.activate(0)
+            results_box.see(0)
+            result_selection_changed()
+            use.focus_set()
+        elif found:
+            use.configure(state="disabled")
+            status.set(f"{len(found)} results. Click the correct row; then choose Use selected location.")
         else:
+            use.configure(state="disabled")
             status.set("No matches. Try the city and state or a nearby ZIP code.")
     def start_search(event=None):
         nonlocal search_busy
