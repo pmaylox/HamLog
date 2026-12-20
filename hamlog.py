@@ -1086,7 +1086,7 @@ def map_location_fallback():
     else:
         map_status.set("Windows location unavailable. Enter latitude and longitude, then refresh online.")
         map_center_status.set("No current location fix. Check Windows Settings > Privacy & security > Location, or enter coordinates manually.")
-def map_local_center():
+def map_windows_center():
     global map_location_busy
     if map_location_busy:return
     map_radius.set("5")
@@ -1116,13 +1116,162 @@ def map_local_center():
         if tabs.select()==str(map_tab):map_load(True)
         else:save_map_center(*center)
     root.after(150,poll)
+# User-initiated location search. Open-Meteo/GeoNames city and postal-code data.
+# The free endpoint is for this private, non-commercial prototype.
+LOCATION_SEARCH_URL = "https://geocoding-api.open-meteo.com/v1/search"
+def parse_location_results(payload):
+    if not isinstance(payload,dict) or payload.get("error"):
+        raise ValueError("Location search provider returned an error.")
+    rows=[]
+    seen=set()
+    for row in payload.get("results",[]):
+        if not isinstance(row,dict):continue
+        center=valid_map_center(row.get("latitude"),row.get("longitude"))
+        if center is None:continue
+        pieces=[]
+        for key in ("name","admin2","admin1","country"):
+            text=str(row.get(key) or "").strip()
+            if text and text not in pieces:pieces.append(text)
+        if not pieces:continue
+        label=", ".join(pieces)
+        dedup=(label.casefold(),round(center[0],5),round(center[1],5))
+        if dedup in seen:continue
+        seen.add(dedup)
+        rows.append((label,center[0],center[1]))
+    return rows[:15]
+def search_map_locations(query, us_only=True):
+    query=query.strip()
+    if not 2<=len(query)<=120:raise ValueError("Enter a town, city, or ZIP code (2–120 characters).")
+    params={"name":query,"count":15,"language":"en","format":"json"}
+    if us_only:params["countryCode"]="US"
+    req=urllib.request.Request(LOCATION_SEARCH_URL+"?"+urllib.parse.urlencode(params),
+        headers={"User-Agent":"8N-HamLog/0.4 (personal location search)","Accept":"application/json"})
+    with urllib.request.urlopen(req,timeout=10) as response:
+        raw=response.read(500001)
+    if len(raw)>500000:raise ValueError("Location result is too large.")
+    return parse_location_results(json.loads(raw.decode("utf-8")))
+def map_local_center():
+    dialog=tk.Toplevel(root)
+    dialog.title("Choose Field Map Location")
+    dialog.transient(root)
+    dialog.grab_set()
+    dialog.configure(background="#252a32")
+    panel=ttk.Frame(dialog,padding=16)
+    panel.pack(fill="both",expand=True)
+    ttk.Label(panel,text="Choose a map center",font=("Arial",18,"bold")).pack(anchor="w")
+    ttk.Label(panel,text="Search a city, state, or ZIP code (for example, Blanchard, OK).",wraplength=580).pack(anchor="w",pady=(4,8))
+    row=ttk.Frame(panel);row.pack(fill="x")
+    search_text=tk.StringVar()
+    search_entry=ttk.Entry(row,textvariable=search_text,width=43)
+    search_entry.pack(side="left",fill="x",expand=True,padx=(0,6))
+    us_only=tk.BooleanVar(value=True)
+    ttk.Checkbutton(panel,text="United States only",variable=us_only).pack(anchor="w")
+    status=tk.StringVar(value="Type a place and press Search; results are town/postal centers, not GPS fixes.")
+    ttk.Label(panel,textvariable=status,wraplength=580).pack(anchor="w",pady=(6,4))
+    results_frame=ttk.Frame(panel);results_frame.pack(fill="both",expand=True)
+    results_box=tk.Listbox(results_frame,width=72,height=7,bg="#353c46",fg="#eeeeee",
+        selectbackground=GOLD,selectforeground=GOLD_TEXT,exportselection=False)
+    scrollbar=ttk.Scrollbar(results_frame,orient="vertical",command=results_box.yview)
+    results_box.configure(yscrollcommand=scrollbar.set)
+    results_box.pack(side="left",fill="both",expand=True);scrollbar.pack(side="right",fill="y")
+    found=[]
+    result_queue=queue.Queue()
+    search_busy=False
+    closed=False
+    def finish():
+        nonlocal closed
+        closed=True
+        dialog.destroy()
+    dialog.protocol("WM_DELETE_WINDOW",finish)
+    def select_center(center,source):
+        finish()
+        map_radius.set("5")
+        set_map_center(center,source)
+        map_load(True)
+    def use_result(event=None):
+        selected=results_box.curselection()
+        if not selected or selected[0]>=len(found):
+            status.set("Select one of the search results first.")
+            return
+        name,lat,lon=found[selected[0]]
+        select_center((lat,lon),"Selected place: "+name+" (town/postal center).")
+    use=ttk.Button(panel,text="Use selected location",command=use_result,state="disabled")
+    use.pack(anchor="w",pady=5)
+    results_box.bind("<Double-Button-1>",use_result)
+    ttk.Separator(panel).pack(fill="x",pady=8)
+    ttk.Label(panel,text="Or enter coordinates directly:").pack(anchor="w")
+    coordrow=ttk.Frame(panel);coordrow.pack(fill="x")
+    latvar=tk.StringVar(value=map_lat.get());lonvar=tk.StringVar(value=map_lon.get())
+    for label,var in (("Latitude",latvar),("Longitude",lonvar)):
+        ttk.Label(coordrow,text=label).pack(side="left")
+        ttk.Entry(coordrow,textvariable=var,width=14).pack(side="left",padx=4)
+    def manual():
+        center=valid_map_center(latvar.get(),lonvar.get())
+        if center is None:
+            status.set("Enter valid coordinates: latitude -75 to 75 and longitude -180 to 180.")
+            return
+        select_center(center,"Manually entered coordinates.")
+    ttk.Button(coordrow,text="Use coordinates",command=manual).pack(side="left",padx=4)
+    bottom=ttk.Frame(panel);bottom.pack(fill="x",pady=(10,2))
+    def device():
+        finish()
+        map_windows_center()
+    ttk.Button(bottom,text="Use Windows location",command=device).pack(side="left")
+    saved=read_map_center()
+    ttk.Button(bottom,text="Use last saved center",state="normal" if saved else "disabled",
+        command=lambda:select_center(saved,"Last saved map center (not current GPS).") if saved else None).pack(side="left",padx=5)
+    ttk.Button(bottom,text="Cancel",command=finish).pack(side="right")
+    ttk.Label(panel,text="Search sends only your typed city or ZIP to Open-Meteo (GeoNames, CC BY 4.0; personal prototype). Selecting a center refreshes Esri and NOAA map layers.",wraplength=580,justify="left").pack(anchor="w",pady=(8,0))
+    def poll():
+        nonlocal search_busy
+        if closed:return
+        try:rows,error=result_queue.get_nowait()
+        except queue.Empty:
+            dialog.after(120,poll)
+            return
+        search_busy=False
+        search_button.configure(state="normal")
+        found.clear();results_box.delete(0,"end")
+        if error:
+            status.set("Search unavailable. Try again or enter coordinates manually.")
+            return
+        found.extend(rows)
+        for name,lat,lon in found:
+            results_box.insert("end",f"{name}   ({lat:.4f}, {lon:.4f})")
+        if found:
+            use.configure(state="normal")
+            status.set(f"{len(found)} result(s). Select the correct location, then choose Use selected location.")
+        else:
+            status.set("No matches. Try the city and state or a nearby ZIP code.")
+    def start_search(event=None):
+        nonlocal search_busy
+        q=search_text.get().strip()
+        if search_busy:return
+        if not 2<=len(q)<=120:
+            status.set("Enter a city, state, or ZIP code.")
+            return
+        search_busy=True
+        found.clear();results_box.delete(0,"end")
+        use.configure(state="disabled")
+        search_button.configure(state="disabled")
+        status.set("Searching for places...")
+        scope=us_only.get()
+        def worker():
+            try:result_queue.put((search_map_locations(q,scope),None))
+            except Exception:result_queue.put(([],True))
+        threading.Thread(target=worker,daemon=True).start()
+        dialog.after(120,poll)
+    search_button=ttk.Button(row,text="Search",command=start_search)
+    search_button.pack(side="left")
+    search_entry.bind("<Return>",start_search)
+    search_entry.focus_set()
 map_canvas.bind("<ButtonPress-1>",map_drag_begin)
 map_canvas.bind("<B1-Motion>",map_drag_move)
 map_canvas.bind("<ButtonRelease-1>",map_drag_end)
 map_canvas.bind("<MouseWheel>",lambda e:map_zoom_step(.8 if e.delta>0 else 1.25))
 map_canvas.bind("<Button-4>",lambda e:map_zoom_step(.8))
 map_canvas.bind("<Button-5>",lambda e:map_zoom_step(1.25))
-map_location_button=ttk.Button(map_layers,text="My Location / 10 mi across",command=map_local_center)
+map_location_button=ttk.Button(map_layers,text="My Location / Choose",command=map_local_center)
 map_location_button.pack(side="left")
 ttk.Button(map_layers,text="+",command=lambda:map_zoom_step(.8)).pack(side="left")
 ttk.Button(map_layers,text="−",command=lambda:map_zoom_step(1.25)).pack(side="left")
