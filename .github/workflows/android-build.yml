@@ -1,7 +1,7 @@
-name: Android recovery APK
+name: HamLog Training preview APK
 on:
   push:
-    branches: [android-development]
+    branches: [training-preview]
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,6 +44,6 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: HamLog-Android-debug
+          name: HamLog-Training-preview
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
