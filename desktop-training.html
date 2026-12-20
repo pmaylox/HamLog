@@ -1,0 +1,263 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>8N HamLog Training • Mouse key</title><style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#0b141d;color:#eaf0f6;font-size:16px}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0}header{padding:1.1rem max(1.25rem,calc((100% - 920px)/2));background:#132536;border-bottom:3px solid #c5a253}h1{margin:0;color:#e9cc87;font-size:1.5rem}header p{margin:.3rem 0 0;color:#c0d0de}main{max-width:930px;margin:0 auto;padding:1.25rem}.panel{background:#13202c;border:1px solid #43596e;border-radius:12px;padding:1.1rem;margin:0 0 1rem}.band{margin:0 0 .8rem;color:#e9cc87;font-size:1.25rem}h3{margin:1.1rem 0 .5rem}p{line-height:1.5}label{display:block;color:#d2dde8}input,select,button{font:inherit;color:inherit;background:#243a4b;border:1px solid #65788a;border-radius:7px;padding:.7rem .85rem;margin:.2rem 0 .5rem}label input,label select{display:block;width:100%}button{cursor:pointer;font-weight:650}button:focus-visible{outline:3px solid #e9cc87}button:disabled{opacity:.5;cursor:default}button[aria-pressed=true]{background:#d5b56e;color:#192431}button#cw-touch-key{background:#223d54;border:2px solid #779dbd;font-size:1.3rem;color:#f6fbff}button#cw-touch-key:active{background:#4776a0}button[data-training-topic]{width:100%}.pair{display:grid;grid-template-columns:1fr 1fr;gap:.65rem}.training-check{border:1px solid #526478;border-radius:.5rem;margin:0 0 1rem;padding:.7rem}.training-check button{display:block;width:100%;margin:.35rem 0;text-align:left}.training-result:empty{display:none}#cw-send-pattern{font-size:2rem!important}#cw-send-result{min-height:2rem}#cw-copy-result{min-height:1.6rem}small{color:#b5c4d1}@media(max-width:520px){main{padding:.65rem}.panel{padding:.8rem}}
+</style></head><body><header><h1>8N HamLog Training • Windows practice</h1><p>Local practice only; no radio connection and no access to your HamLog logbook.</p></header><main><section id="training">
+<div class="panel"><h2 class="band">RADIO TRAINING</h2>
+<p>Learn and practice here. Nothing in Training transmits or programs a radio.</p>
+<div aria-label="Training topics" class="pair" style="row-gap:.5rem">
+<button type="button" data-training-topic="cw-practice" aria-controls="cw-practice" aria-pressed="true">CW / Morse</button>
+<button type="button" data-training-topic="training-dmr" aria-controls="training-dmr" aria-pressed="false">DMR</button>
+<button type="button" data-training-topic="training-dstar" aria-controls="training-dstar" aria-pressed="false">D‑STAR</button>
+<button type="button" data-training-topic="training-radio" aria-controls="training-radio" aria-pressed="false">Radio Basics</button>
+</div></div>
+<div class="panel" id="cw-practice"><h2 class="band">CW / MORSE</h2>
+<p>Start with the example sound, then copy it on the key. All sound stays on this device.</p>
+<div class="pair"><label>Practice speed (WPM)<input id="cw-train-speed" type="number" min="5" max="40" value="10"></label>
+<label>Practice tone (Hz)<input id="cw-train-tone" type="number" min="300" max="1000" value="600"></label></div>
+<h3>Practice key</h3><p>With a mouse: left click = dit, right click = dah. On a touchscreen, or with Space, hold to time the sound yourself.</p>
+<p>Send <strong id="cw-send-target">E</strong></p>
+<p id="cw-send-guide" aria-live="polite"><strong><code id="cw-send-pattern" style="font-size:1.5em;letter-spacing:.12em">·</code></strong> <span id="cw-send-spoken">dit (short)</span></p>
+<div class="pair"><button type="button" id="cw-send-demo">Hear E</button><button type="button" id="cw-send-hint" aria-controls="cw-send-guide">Hide pattern</button></div>
+<p>Tap for a dit (1 beat). Hold for a dah (3 beats). Release for 1 beat between sounds. Space also works when the key is focused.</p>
+<button type="button" id="cw-touch-key" style="touch-action:none;user-select:none;min-height:84px;width:100%" aria-pressed="false">Practice Key · Left / right click</button>
+<div class="pair"><button type="button" id="cw-send-check">Check sending</button><button type="button" id="cw-send-reset">Retry letter</button></div>
+<button type="button" id="cw-send-next">Next letter</button>
+<p id="cw-send-result" role="status">Try one character at a time.</p>
+<h3>Listen and type</h3>
+<label>Drill<select id="cw-drill"><option value="starter">Starter — K and M</option><option value="letters">Letters — A to Z</option><option value="mixed">Letters and numbers</option></select></label>
+<div class="pair"><button type="button" id="cw-new">New group</button><button type="button" id="cw-replay" disabled>Replay</button></div>
+<form id="cw-copy-form"><label>What did you hear?<input id="cw-copy-answer" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text"></label>
+<button type="submit" id="cw-copy-check" disabled>Check answer</button></form>
+<p id="cw-copy-result" role="status">Tap New group to hear five characters.</p>
+</div>
+<div class="panel" id="training-dmr" hidden>
+<h2 class="band">DMR</h2><p>Program a digital repeater channel on paper before touching the radio.</p>
+<h3>Color code</h3><p>Match the color code published by the repeater operator. It identifies a DMR system sharing the channel; it does not encrypt audio.</p>
+<h3>Time slot</h3><p>A Tier II DMR repeater can use two time slots on one RF channel. Match the slot assigned to your talkgroup.</p>
+<h3>Talkgroup</h3><p>The talkgroup is the group-call destination. Build a channel using the published RX, TX, color code, slot, and talkgroup. In an AnyTone codeplug, a zone organizes channels; it is not a talkgroup.</p>
+<p><small>Reference: DMR Association standards overview and AnyTone AT‑D578UV III Plus user manual.</small></p>
+<h3>Try it</h3>
+<fieldset class="training-check" data-correct="1"><legend>The operator lists color code 3; the saved channel says 1. What should the channel use?</legend><button type="button" data-answer="0" aria-pressed="false">Color code 1</button><button type="button" data-answer="1" aria-pressed="false">Color code 3</button><button type="button" data-answer="2" aria-pressed="false">Talkgroup 3</button><p role="status" class="training-result"></p><template>Set color code 3 to match the repeater.</template></fieldset>
+<fieldset class="training-check" data-correct="0"><legend>The repeater lists the local talkgroup on Slot 2. Which slot belongs in the local channel?</legend><button type="button" data-answer="0" aria-pressed="false">Slot 2</button><button type="button" data-answer="1" aria-pressed="false">Slot 1</button><button type="button" data-answer="2" aria-pressed="false">Either slot</button><p role="status" class="training-result"></p><template>Use the slot assigned to that talkgroup: Slot 2.</template></fieldset>
+<fieldset class="training-check" data-correct="2"><legend>Which setting identifies the intended group-call destination?</legend><button type="button" data-answer="0" aria-pressed="false">Zone</button><button type="button" data-answer="1" aria-pressed="false">Color code</button><button type="button" data-answer="2" aria-pressed="false">Talkgroup</button><p role="status" class="training-result"></p><template>The talkgroup is the destination; a zone just organizes saved channels.</template></fieldset>
+</div>
+<div class="panel" id="training-dstar" hidden>
+<h2 class="band">D‑STAR</h2><p>Get comfortable with the two fields in Icom’s DR mode before making a call.</p>
+<h3>FROM</h3><p>Choose your access repeater here. For a simplex DR setup, FROM can select the direct simplex channel instead.</p>
+<h3>TO</h3><p>Choose the destination or routing action here. For a local call on your access repeater, pick Local CQ. For a gateway call, choose the intended routing destination.</p>
+<h3>Reflectors</h3><p>A reflector can connect multiple repeaters or hotspots. Linking is a separate action from making a local CQ call. Check how the system is configured before changing its link.</p>
+<p><small>Reference: Icom IC‑7100 full manual, D‑STAR introduction and basic operation.</small></p>
+<h3>Try it</h3>
+<fieldset class="training-check" data-correct="2"><legend>On an Icom in DR mode, where do you select the repeater you can reach directly?</legend><button type="button" data-answer="0" aria-pressed="false">TO</button><button type="button" data-answer="1" aria-pressed="false">MY</button><button type="button" data-answer="2" aria-pressed="false">FROM</button><p role="status" class="training-result"></p><template>FROM is your local access path.</template></fieldset>
+<fieldset class="training-check" data-correct="0"><legend>You want an ordinary local call through your access repeater, not a routed call. What do you choose for TO?</legend><button type="button" data-answer="0" aria-pressed="false">Local CQ</button><button type="button" data-answer="1" aria-pressed="false">A remote repeater</button><button type="button" data-answer="2" aria-pressed="false">Link a reflector</button><p role="status" class="training-result"></p><template>Set TO to Local CQ for this exercise.</template></fieldset>
+<fieldset class="training-check" data-correct="1"><legend>What does a reflector do?</legend><button type="button" data-answer="0" aria-pressed="false">Switches the radio to analog FM</button><button type="button" data-answer="1" aria-pressed="false">Links compatible systems for shared traffic</button><button type="button" data-answer="2" aria-pressed="false">Sets the RF offset</button><p role="status" class="training-result"></p><template>A reflector can connect multiple systems; it does not set your frequency offset.</template></fieldset>
+</div>
+<div class="panel" id="training-radio" hidden>
+<h2 class="band">Radio Basics</h2><p>Start with simplex, repeaters, and what RX and TX mean on your radio.</p>
+<h3>Simplex</h3><p>Two radios talk directly on the same frequency in this exercise. No repeater or frequency offset is involved.</p>
+<h3>Repeater</h3><p>Your radio receives the repeater’s output and transmits to the repeater’s input. Read RX and TX from your radio’s point of view.</p>
+<h3>Offset</h3><p>Offset is TX minus RX on your radio. In a training example, 145.000 MHz RX and 144.400 MHz TX give a −0.600 MHz offset. These values are for math, not a channel plan.</p>
+<p><small>Reference: ARRL Amateur Radio Education, Radio Lab Handbook, Unit 6.</small></p>
+<h3>Try it</h3>
+<fieldset class="training-check" data-correct="0"><legend>Two radios talk directly on the same frequency. What is that?</legend><button type="button" data-answer="0" aria-pressed="false">Simplex</button><button type="button" data-answer="1" aria-pressed="false">A duplex repeater</button><button type="button" data-answer="2" aria-pressed="false">Callsign routing</button><p role="status" class="training-result"></p><template>Same-frequency direct communication is simplex in this example.</template></fieldset>
+<fieldset class="training-check" data-correct="1"><legend>On a repeater memory, what does your radio’s RX frequency match?</legend><button type="button" data-answer="0" aria-pressed="false">The repeater input</button><button type="button" data-answer="1" aria-pressed="false">The repeater output</button><button type="button" data-answer="2" aria-pressed="false">The audio tone frequency</button><p role="status" class="training-result"></p><template>Your radio hears what the repeater transmits on its output.</template></fieldset>
+<fieldset class="training-check" data-correct="2"><legend>If your radio’s RX is 145.000 MHz and TX is 144.400 MHz, what is TX minus RX?</legend><button type="button" data-answer="0" aria-pressed="false">+0.600 MHz</button><button type="button" data-answer="1" aria-pressed="false">0.000 MHz</button><button type="button" data-answer="2" aria-pressed="false">−0.600 MHz</button><p role="status" class="training-result"></p><template>144.400 − 145.000 = −0.600 MHz.</template></fieldset>
+</div>
+</section></main><script>
+document.addEventListener("DOMContentLoaded",()=>{
+  const el=id=>document.getElementById("cw-"+id);
+  const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  const symbols=".- -... -.-. -.. . ..-. --. .... .. .--- -.- .-.. -- -. --- .--. --.- .-. ... - ..- ...- .-- -..- -.-- --.. ----- .---- ..--- ...-- ....- ..... -.... --... ---.. ----.".split(" ");
+  const code=letter=>symbols[alphabet.indexOf(letter)];
+  const pools={starter:"KM",letters:alphabet.slice(0,26),mixed:alphabet};
+  const targets="ETANKMSOUR";
+  const key=el("touch-key"), listen=el("copy-result"), send=el("send-result");
+  let answer="", checked=false, correct=0, attempts=0, receiveAudio=null, keyAudio=null;
+  let target=0, marks=[], start=null, owner=null, timeout=0;
+  let paddleAudio=null, paddleUntil=0;
+  const speed=()=>Math.min(40,Math.max(5,Number(el("train-speed").value)||10));
+  const hz=()=>Math.min(1000,Math.max(300,Number(el("train-tone").value)||600));
+  const unit=()=>1200/speed();
+  function close(audio){if(audio&&audio.state!=="closed") audio.close().catch(()=>{});}
+  function stopReceive(){const audio=receiveAudio;receiveAudio=null;close(audio);}
+  function stopKey(){
+    clearTimeout(timeout);start=null;owner=null;key.setAttribute("aria-pressed","false");
+    const audio=keyAudio;keyAudio=null;close(audio);
+  }
+  function stopPaddle(){
+    const audio=paddleAudio;paddleAudio=null;paddleUntil=0;close(audio);
+  }
+  function stop(){stopReceive();stopKey();stopPaddle();}
+  function isolate(){
+    stop();
+  }
+  function audioContext(){
+    const Audio=window.AudioContext||window.webkitAudioContext;
+    if(!Audio)throw Error("Audio playback unavailable.");
+    return new Audio();
+  }
+  async function play(sequence,feedback){
+    if(!sequence)return;
+    isolate();
+    let audio;
+    try{
+      audio=audioContext();receiveAudio=audio;
+      await audio.resume();if(receiveAudio!==audio)return;
+      const osc=audio.createOscillator(), gain=audio.createGain();
+      osc.frequency.value=hz();gain.gain.value=0;
+      osc.connect(gain);gain.connect(audio.destination);
+      const dit=unit()/1000;
+      // Keep character rhythm intact, with extra space to copy.
+      const gap=Math.max(3*dit,.35);
+      let time=audio.currentTime+.06;
+      for(const ch of sequence){
+        for(const mark of code(ch)){
+          const length=(mark==="."?1:3)*dit;
+          gain.gain.setValueAtTime(0,time);
+          gain.gain.linearRampToValueAtTime(.15,time+.004);
+          gain.gain.setValueAtTime(.15,time+length-.004);
+          gain.gain.linearRampToValueAtTime(0,time+length);
+          time+=length+dit;
+        }
+        time+=gap-dit;
+      }
+      osc.onended=()=>{if(receiveAudio===audio)stopReceive();};
+      osc.start();osc.stop(time+.01);
+    }catch(e){if(receiveAudio===audio)stopReceive();if(!audio||!receiveAudio)feedback.textContent=e.message;}
+  }
+  function fresh(){
+    const pool=pools[el("drill").value];
+    let next="";
+    for(let i=0;i<5;i++)next+=pool[Math.floor(Math.random()*pool.length)];
+    if(next===answer){const second=pool[(pool.indexOf(next[4])+1)%pool.length];next=next.slice(0,4)+second;}
+    answer=next;checked=false;
+    el("copy-answer").value="";el("replay").disabled=false;el("copy-check").disabled=false;
+    listen.textContent="Listen, then type the five characters.";
+    void play(answer,listen);
+  }
+  el("new").onclick=fresh;el("replay").onclick=()=>play(answer,listen);
+  el("drill").onchange=()=>{
+    stopReceive();answer="";checked=false;correct=attempts=0;
+    el("copy-answer").value="";el("replay").disabled=true;el("copy-check").disabled=true;
+    listen.textContent="Tap New group to start this drill.";
+  };
+  el("copy-form").onsubmit=event=>{
+    event.preventDefault();if(!answer||checked)return;
+    const value=el("copy-answer").value.toUpperCase().replace(/\s+/g,"");
+    if(!value){listen.textContent="Type what you heard before checking.";return;}
+    stopReceive();checked=true;el("copy-check").disabled=true;attempts++;
+    let count=0;for(let i=0;i<answer.length;i++)if(value[i]===answer[i])count++;
+    if(value===answer)correct++;
+    listen.textContent=(value===answer?"Correct. ":"Answer: "+answer+". ")+count+"/5 in the right position. Groups correct: "+correct+"/"+attempts+".";
+  };
+  function begin(id){
+    if(owner!==null)return;
+    if(marks.length>=8){send.textContent="Check your sending or retry this letter.";return;}
+    isolate();
+    owner=id;start=performance.now();key.setAttribute("aria-pressed","true");
+    timeout=setTimeout(()=>{stopKey();send.textContent="Key timed out. Try a shorter hold.";},1800);
+    let audio;
+    try{
+      audio=audioContext();keyAudio=audio;
+      audio.resume().then(()=>{
+        if(keyAudio!==audio)return;
+        const osc=audio.createOscillator(), gain=audio.createGain();
+        osc.frequency.value=hz();gain.gain.value=.13;
+        osc.connect(gain);gain.connect(audio.destination);osc.start();
+      }).catch(()=>{if(keyAudio===audio){keyAudio=null;close(audio);}});
+    }catch(_){/* Timing still works if the device cannot play audio. */}
+  }
+  function end(id){
+    if(owner!==id||start===null)return;
+    const duration=Math.round(performance.now()-start);
+    stopKey();const dit=unit(), mark=duration<2*dit?".":"-", goal=mark==="."?dit:3*dit;
+    marks.push({mark,duration,goal});
+    send.textContent=marks.map(m=>m.mark).join("")+" · "+(mark==="."?"Dit":"Dah")+" "+duration+" ms; aim for "+Math.round(goal)+" ms.";
+  }
+  function paddle(mark){
+    if(marks.length>=8){send.textContent="Check sending or retry this letter.";return;}
+    let audio=paddleAudio;
+    const dit=unit()/1000, length=(mark==="."?1:3)*dit;
+    try{
+      if(!audio||audio.state==="closed"){
+        isolate();
+        audio=audioContext();paddleAudio=audio;paddleUntil=0;
+      }
+      const osc=audio.createOscillator(), gain=audio.createGain();
+      osc.frequency.value=hz();gain.gain.value=0;
+      osc.connect(gain);gain.connect(audio.destination);
+      const time=Math.max(audio.currentTime+.008,paddleUntil);
+      gain.gain.setValueAtTime(0,time);
+      gain.gain.linearRampToValueAtTime(.15,time+.004);
+      gain.gain.setValueAtTime(.15,time+length-.004);
+      gain.gain.linearRampToValueAtTime(0,time+length);
+      osc.start(time);osc.stop(time+length+.005);
+      paddleUntil=time+length+dit;
+      const endAt=paddleUntil;
+      osc.onended=()=>{if(paddleAudio===audio&&paddleUntil===endAt)stopPaddle();};
+      audio.resume().catch(()=>{if(paddleAudio===audio){stopPaddle();send.textContent="Could not play mouse-key audio."; }});
+      marks.push({mark,duration:0,goal:0,automatic:true});
+      send.textContent=marks.map(m=>m.mark).join("")+" · Mouse "+(mark==="."?"dit":"dah")+" ("+Math.round(length*1000)+" ms).";
+    }catch(err){stopPaddle();send.textContent=err.message;}
+  }
+  key.addEventListener("pointerdown",event=>{
+    if(event.pointerType==="mouse"&&(event.button===0||event.button===2)){
+      event.preventDefault();if(owner===null)paddle(event.button===2?"-":".");return;
+    }
+    if(event.button!==0||owner!==null)return;
+    event.preventDefault();begin(event.pointerId);
+    if(owner===event.pointerId)key.setPointerCapture(event.pointerId);
+  });
+  key.addEventListener("pointerup",event=>end(event.pointerId));
+  for(const name of ["pointercancel","lostpointercapture"])key.addEventListener(name,event=>{if(owner===event.pointerId)stopKey();});
+  key.addEventListener("contextmenu",event=>event.preventDefault());
+  key.addEventListener("keydown",event=>{if(event.code==="Space"){event.preventDefault();if(!event.repeat)begin("space");}});
+  key.addEventListener("keyup",event=>{if(event.code==="Space"){event.preventDefault();end("space");}});
+  key.addEventListener("blur",()=>{if(owner==="space")stopKey();});
+  el("send-check").onclick=()=>{
+    stopKey();if(!marks.length){send.textContent="Tap, click or hold the key first.";return;}
+    const actual=marks.map(m=>m.mark).join(""), letter=targets[target], expected=code(letter);
+    const manual=marks.filter(m=>!m.automatic), off=manual.filter(m=>Math.abs(m.duration-m.goal)>.4*m.goal).length;
+    send.textContent=(actual===expected?"Correct pattern. ":"Try again. "+letter+" is "+expected+"; you sent "+actual+". ")+
+      (manual.length?off?off+" of "+manual.length+" holds were outside the timing target.":"Hold lengths were on target.":"Mouse paddle sets element lengths automatically.");
+    marks=[];
+  };
+  function reset(){stopKey();stopPaddle();marks=[];send.textContent="Ready. Send one character, then check.";}
+  el("send-reset").onclick=reset;
+  function showTarget(){
+    const letter=targets[target], symbols=[...code(letter)];
+    el("send-target").textContent=letter;
+    el("send-pattern").textContent=symbols.map(m=>m==="."?"·":"−").join(" ");
+    el("send-spoken").textContent=symbols.map(m=>m==="."?"dit (short)":"dah (long)").join(" → ");
+    el("send-demo").textContent="Hear "+letter;
+  }
+  el("send-next").onclick=()=>{target=(target+1)%targets.length;showTarget();reset();};
+  el("send-demo").onclick=()=>play(targets[target],send);
+  el("send-hint").onclick=()=>{
+    const guide=el("send-guide");
+    guide.hidden=!guide.hidden;
+    el("send-hint").textContent=guide.hidden?"Show pattern":"Hide pattern";
+  };
+  showTarget();
+  const trainingTabs=Array.from(document.querySelectorAll("[data-training-topic]"));
+  function selectTopic(tab){
+    stop();
+    for(const other of trainingTabs){
+      other.setAttribute("aria-pressed",String(other===tab));
+      document.getElementById(other.dataset.trainingTopic).hidden=other!==tab;
+    }
+  }
+  for(const tab of trainingTabs)tab.addEventListener("click",()=>selectTopic(tab));
+  for(const check of document.querySelectorAll(".training-check")){
+    const choices=Array.from(check.querySelectorAll("[data-answer]"));
+    const feedback=check.querySelector(".training-result");
+    for(const choice of choices)choice.onclick=()=>{
+      for(const b of choices)b.setAttribute("aria-pressed",String(b===choice));
+      const ok=choice.dataset.answer===check.dataset.correct;
+      feedback.textContent=ok?"Correct. "+check.querySelector("template").content.textContent:"Not quite. Review the lesson above, then try again.";
+    };
+  }
+  window.addEventListener("blur",stop);
+  window.addEventListener("pagehide",stop);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();});
+});
+</script></body></html>
