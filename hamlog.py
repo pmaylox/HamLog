@@ -793,6 +793,7 @@ map_pending_online=None
 map_active_request=None
 map_display_radius=None
 map_zoom_after=None
+map_wheel_remainder=0
 def map_draw():
     map_canvas.delete("all")
     for key,enabled in (("base",True),("radar",map_radar.get()),("warnings",map_warn.get())):
@@ -1085,6 +1086,7 @@ def map_drag_move(event):
     map_canvas.move("all",event.x-px,event.y-py)
     map_drag=(event.x,event.y,extent)
 def map_drag_begin(event):
+    map_canvas.focus_set()
     map_drag_start(event)
     map_canvas._drag_origin=(event.x,event.y)
 def map_drag_end(event):
@@ -1126,18 +1128,35 @@ def map_zoom_step(factor):
     except ValueError:return
     map_schedule_zoom()
 def map_reset_zoom():
+    global map_wheel_remainder
+    map_wheel_remainder=0
     map_radius.set("5")
     if valid_map_center(map_lat.get(),map_lon.get()) is None:
         map_status.set("10-mile view reset. Choose a map location.")
         return
     map_load(True)
 def map_mouse_wheel(event):
-    if event.state & 0x0004:  # Control modifier required; normal wheel cannot change map scale.
-        delta=getattr(event,"delta",0)
-        if delta:
-            map_zoom_step(.8 if delta>0 else 1.25)
-        elif getattr(event,"num",None) in (4,5):
-            map_zoom_step(.8 if event.num==4 else 1.25)
+    # Wheel zoom is scoped to the map, not the radius dropdown.
+    # Windows precision wheels can emit tiny deltas; accumulate a full notch.
+    global map_wheel_remainder
+    number=getattr(event,"num",None)
+    delta=getattr(event,"delta",0)
+    if number in (4,5):
+        map_wheel_remainder=0
+        map_zoom_step(.8 if number==4 else 1.25)
+        return "break"
+    if not delta:
+        return "break"
+    if sys.platform!="win32":
+        map_zoom_step(.8 if delta>0 else 1.25)
+        return "break"
+    if map_wheel_remainder*delta<0:map_wheel_remainder=0
+    map_wheel_remainder+=delta
+    steps=int(map_wheel_remainder/120)
+    if steps:
+        map_wheel_remainder-=steps*120
+        steps=max(-3,min(3,steps))
+        map_zoom_step(.8**steps)
     return "break"
 
 # Request Windows device location only when the operator clicks My Location.
@@ -1410,7 +1429,7 @@ def map_scale_update(*_):
         text=f"{2*radius:g} mi across"
         if map_display_radius is not None and abs(map_display_radius-radius)>1e-8:
             text+=f" (showing {2*map_display_radius:g} mi until loaded)"
-        map_scale.set(text+" · Ctrl+wheel or +/-")
+        map_scale.set(text+" · Mouse wheel or +/-")
     except ValueError:map_scale.set("Enter valid radius")
 map_radius.trace_add("write",map_scale_update)
 map_scale_update()
