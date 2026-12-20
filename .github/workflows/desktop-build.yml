@@ -13,9 +13,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Decode and verify approved icon
+        run: python -c "import base64, hashlib; from pathlib import Path; b=base64.b64decode(Path('branding/hamlog.ico.b64').read_text()); assert hashlib.sha256(b).hexdigest()=='524fbbebb4d5743fe670e4286743e9d6e796e5c3ce6c0604449e3f53416ce626'; Path('hamlog.ico').write_bytes(b)"
       - run: python -m py_compile hamlog.py
       - run: python -m pip install pyinstaller
-      - run: python -m PyInstaller --noconfirm --onefile --windowed --name HamLog hamlog.py
+      - run: python -m PyInstaller --noconfirm --onefile --windowed --name HamLog --icon hamlog.ico --add-data "hamlog.ico;." --add-data "desktop-training.html;." hamlog.py
+      - name: Verify executable icon resources
+        run: python -c "import pefile, struct; from pathlib import Path; i=Path('hamlog.ico').read_bytes(); expected=[i[o:o+n] for n,o in [struct.unpack_from('<II',i,6+16*j+8) for j in range(struct.unpack_from('<H',i,4)[0])]]; p=pefile.PE('dist/HamLog.exe'); entries=p.DIRECTORY_ENTRY_RESOURCE.entries; icons=[p.get_data(l.data.struct.OffsetToData,l.data.struct.Size) for e in entries if e.id==3 for r in e.directory.entries for l in r.directory.entries]; assert all(x in icons for x in expected); assert 14 in [e.id for e in entries]; print('Verified every approved icon image in the executable')"
       - uses: actions/upload-artifact@v4
         with:
           name: HamLog-Windows
