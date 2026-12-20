@@ -3,6 +3,9 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from datetime import datetime, timezone
 from pathlib import Path
+import sys
+import hashlib
+import webbrowser
 
 DATA = Path.home() / ".8n-hamlog"
 DATA.mkdir(exist_ok=True)
@@ -24,6 +27,13 @@ db.execute("""CREATE TABLE IF NOT EXISTS repeater (
 db.commit()
 
 root = tk.Tk()
+# PyInstaller's bundled icon is also used for the running window.
+BUNDLED = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+try:
+    root.iconbitmap(default=str(BUNDLED / "hamlog.ico"))
+except tk.TclError:
+    # A source checkout or non-Windows platform may not have a Windows icon.
+    pass
 root.title("8N HamLog v0.4 — Rose Rock Technologies")
 root.geometry("1100x700")
 root.minsize(850, 600)
@@ -37,6 +47,25 @@ tabs = ttk.Notebook(root)
 tabs.pack(fill="both", expand=True)
 frame = ttk.Frame(tabs, padding=16)
 tabs.add(frame, text="Log")
+training = ttk.Frame(tabs, padding=16)
+tabs.add(training, text="Training")
+ttk.Label(training, text="8N HamLog Training", font=("Arial", 24, "bold")).pack(anchor="w")
+ttk.Label(training, text="CW / Morse · DMR · D-STAR · Radio Basics").pack(anchor="w", pady=(6, 12))
+ttk.Label(training, text="The practice page opens in your browser and works offline. The mouse key uses left click for a dit and right click for a dah. Training does not transmit, program radios, or access your logs.", wraplength=680, justify="left").pack(anchor="w", pady=(0, 12))
+def open_training():
+    try:
+        payload = (BUNDLED / "desktop-training.html").read_bytes()
+        folder = DATA / "training"
+        folder.mkdir(exist_ok=True)
+        target = folder / ("training-" + hashlib.sha256(payload).hexdigest()[:12] + ".html")
+        if not target.exists():
+            target.write_bytes(payload)
+        if not webbrowser.open(target.resolve().as_uri()):
+            messagebox.showinfo("HamLog Training", f"Open this offline file in your browser:\n{target}")
+    except OSError as exc:
+        messagebox.showerror("HamLog Training", str(exc))
+ttk.Button(training, text="Open offline Training", command=open_training).pack(anchor="w")
+
 repeaters = ttk.Frame(tabs, padding=16)
 tabs.add(repeaters, text="Repeaters")
 ttk.Label(frame, text="8N HamLog", font=("Arial", 24, "bold")).pack(anchor="w")
