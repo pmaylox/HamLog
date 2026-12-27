@@ -968,4 +968,23 @@ def map_sim_toggle():
         map_radar.set(True);map_warn.set(True);map_draw()
 map_sim_button=ttk.Button(map_tab,text="Start radar simulation",command=map_sim_toggle)
 map_sim_button.pack()
+
+# Offline freehand Morse workspace, bundled alongside existing Training.
+morse_tab = ttk.Frame(tabs, padding=16)
+tabs.add(morse_tab, text="CW / Morse")
+ttk.Label(morse_tab, text="Freehand Morse", font=("Arial", 24, "bold")).pack(anchor="w")
+ttk.Label(morse_tab, text="Send with your mouse or keyboard. Morse and English appear as you key and pause. Opens offline in your browser.", wraplength=680).pack(anchor="w", pady=12)
+def open_freehand_morse():
+    try:
+        payload = (BUNDLED / "desktop-morse.html").read_bytes()
+        folder = DATA / "morse"
+        folder.mkdir(exist_ok=True)
+        target = folder / ("morse-" + hashlib.sha256(payload).hexdigest()[:12] + ".html")
+        target.write_bytes(payload)
+        if not webbrowser.open(target.resolve().as_uri()):
+            messagebox.showinfo("Freehand Morse", f"Open this offline file in your browser:\n{target}")
+    except OSError as exc:
+        messagebox.showerror("Freehand Morse", str(exc))
+ttk.Button(morse_tab, text="Open Freehand Morse", command=open_freehand_morse).pack(anchor="w")
+
 root.mainloop()
