@@ -1,7 +1,7 @@
 name: Android recovery APK
 on:
   push:
-    branches: [android-development]
+    branches: [android-development, codex/morse-freehand-key]
   workflow_dispatch:
 permissions:
   contents: read
