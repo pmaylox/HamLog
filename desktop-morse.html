@@ -1,0 +1,95 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>8N HamLog — Freehand Morse</title><style>body{background:#252a32;color:#eee;font:18px system-ui;max-width:850px;margin:30px auto;padding:20px}button,input,textarea{font:inherit;padding:12px;border-radius:8px}button{cursor:pointer;background:#841617;color:white;border:1px solid #aaa}button[aria-pressed=true]{background:#c5a253;color:#111}textarea{box-sizing:border-box;width:100%;background:#353c46;color:white}label{display:block;margin:18px 0}#cw-freehand-key{width:100%;min-height:110px;touch-action:none;user-select:none}input{width:90px}</style><h1>8N HamLog — CW / Morse</h1><h2>Freehand key</h2><button id="cw-freehand-key" aria-pressed="false">Press &amp; hold — Freehand key</button><p>Hold the left mouse button, Space or Enter on the key. Short holds make dits; longer holds make dahs. Pause 3 dits between letters and 7 between words. Local practice audio only.</p><p id="cw-freehand-status" role="status">Ready — press and hold to key.</p><button id="cw-stop">Stop audio</button> <button id="cw-freehand-clear">Clear text</button><label>Speed (WPM) <input id="cw-speed" type="number" min="5" max="40" value="20"></label><label>Tone (Hz) <input id="cw-tone" type="number" min="300" max="1000" value="600"></label><label>Morse<textarea id="cw-code" rows="4" maxlength="4000"></textarea></label><button id="cw-decode">Morse to English</button><label>English<textarea id="cw-text" rows="4"></textarea></label><script>document.getElementById("cw-decode").onclick=()=>{const map={".-":"A","-...":"B","-.-.":"C","-..":"D",".":"E","..-.":"F","--.":"G","....":"H","..":"I",".---":"J","-.-":"K",".-..":"L","--":"M","-.":"N","---":"O",".--.":"P","--.-":"Q",".-.":"R","...":"S","-":"T","..-":"U","...-":"V",".--":"W","-..-":"X","-.--":"Y","--..":"Z","-----":"0",".----":"1","..---":"2","...--":"3","....-":"4",".....":"5","-....":"6","--...":"7","---..":"8","----.":"9",".-.-.-":".","--..--":",","..--..":"?","-..-.":"/",".----.":"'","-.-.--":"!","---...":":","-....-":"-","-.--.":"(","-.--.-":")","-...-":"=",".-.-.":"+",".--.-.":"@"};document.getElementById("cw-text").value=document.getElementById("cw-code").value.trim().split(/\s*\/\s*/).map(w=>w.trim().split(/\s+/).filter(Boolean).map(c=>map[c]||"�").join("")).join(" ");};</script><script>
+document.addEventListener("DOMContentLoaded",()=>{
+  const key=document.getElementById("cw-freehand-key");
+  const status=document.getElementById("cw-freehand-status");
+  let owner=null, audio=null, downAt=0, pending="", letterTimer=0, wordTimer=0;
+  const morse=document.getElementById("cw-code"), english=document.getElementById("cw-text");
+  const unit=()=>1200/Math.min(40,Math.max(5,Number(document.getElementById("cw-speed").value)||20));
+  function cancelTimers(){clearTimeout(letterTimer);clearTimeout(wordTimer);}
+  function finishLetter(){
+    if(!pending)return;
+    pending="";
+    document.getElementById("cw-decode").click();
+  }
+  function release(id){
+    if(owner!==id)return;
+    const mark=performance.now()-downAt<2*unit()?".":"-";
+    stop();
+    if(!pending&&morse.value&&!/[\s/]$/.test(morse.value))morse.value+=" ";
+    pending+=mark;morse.value=(morse.value+mark).slice(-4000);
+    status.textContent="Sent "+pending+" — pause for a letter or word.";
+    cancelTimers();
+    letterTimer=setTimeout(finishLetter,3*unit());
+    wordTimer=setTimeout(()=>{
+      finishLetter();
+      if(morse.value.trim()&&!morse.value.trim().endsWith("/")){
+        morse.value=morse.value.trimEnd()+" / ";
+        document.getElementById("cw-decode").click();
+      }
+    },7*unit());
+  }
+  function interrupt(){stop();cancelTimers();finishLetter();}
+  for(const field of [morse,english])field.addEventListener("input",()=>{cancelTimers();pending="";});
+  document.getElementById("cw-freehand-clear").onclick=()=>{
+    interrupt();morse.value="";english.value="";pending="";
+  };
+  function stop(){
+    owner=null;
+    key.setAttribute("aria-pressed","false");
+    status.textContent="Ready — press and hold to key.";
+    const previous=audio;audio=null;
+    if(previous&&previous.state!=="closed")previous.close().catch(()=>{});
+  }
+  function begin(id){
+    if(owner!==null)return;
+    const savedPending=pending;pending="";
+    document.getElementById("cw-stop").click();
+    pending=savedPending;
+    
+    cancelTimers();downAt=performance.now();owner=id;key.setAttribute("aria-pressed","true");
+    status.textContent="Key down — release to stop.";
+    let context;
+    try{
+      const Audio=window.AudioContext||window.webkitAudioContext;
+      if(!Audio)throw Error("Audio playback unavailable.");
+      context=new Audio();audio=context;
+      context.resume().then(()=>{
+        if(audio!==context||owner!==id)return;
+        const oscillator=context.createOscillator(),gain=context.createGain();
+        const hz=Number(document.getElementById("cw-tone").value);
+        oscillator.frequency.value=Number.isFinite(hz)?Math.min(1000,Math.max(300,hz)):600;
+        gain.gain.value=.13;
+        oscillator.connect(gain);gain.connect(context.destination);oscillator.start();
+      }).catch(()=>{
+        if(audio===context){stop();status.textContent="Audio unavailable. Try pressing the key again.";}
+      });
+    }catch(error){stop();status.textContent=error.message;}
+  }
+  key.addEventListener("pointerdown",event=>{
+    if(event.button!==0||owner!==null)return;
+    event.preventDefault();begin(event.pointerId);
+    if(owner===event.pointerId)key.setPointerCapture(event.pointerId);
+  });
+  key.addEventListener("pointerup",event=>release(event.pointerId));
+  for(const name of ["pointercancel","lostpointercapture"])
+    key.addEventListener(name,event=>{if(owner===event.pointerId)stop();});
+  key.addEventListener("contextmenu",event=>event.preventDefault());
+  key.addEventListener("keydown",event=>{
+    if(event.code==="Space"||event.code==="Enter"){
+      event.preventDefault();if(!event.repeat)begin(event.code);
+    }
+  });
+  key.addEventListener("keyup",event=>{
+    if(event.code==="Space"||event.code==="Enter"){
+      event.preventDefault();release(event.code);
+    }
+  });
+  key.addEventListener("blur",interrupt);
+  for(const id of ["cw-stop"])
+    document.getElementById(id).addEventListener("click",interrupt);
+  for(const tab of document.querySelectorAll("[data-page]"))tab.addEventListener("click",interrupt);
+  window.addEventListener("blur",interrupt);
+  window.addEventListener("pagehide",interrupt);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)interrupt();});
+});
+</script></html>
